@@ -219,7 +219,7 @@ class XCCNumber(CoordinatorEntity[XCCDataUpdateCoordinator], NumberEntity):
                     except (ValueError, TypeError):
                         return None
 
-        _LOGGER.warning("No data found for number entity %s in coordinator", entity_id)
+        _LOGGER.debug("No data found for number entity %s in coordinator", entity_id)
         return None
 
     async def async_set_native_value(self, value: float) -> None:

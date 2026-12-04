@@ -145,7 +145,7 @@ class XCCSelect(CoordinatorEntity[XCCDataUpdateCoordinator], SelectEntity):
                     state = entity.get("state", "")
                     return self._value_to_option.get(state, state)
 
-        _LOGGER.warning("No data found for select entity %s in coordinator", entity_id)
+        _LOGGER.debug("No data found for select entity %s in coordinator", entity_id)
         return None
 
     async def async_select_option(self, option: str) -> None:

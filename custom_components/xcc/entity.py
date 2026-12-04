@@ -460,7 +460,7 @@ class XCCEntity(CoordinatorEntity[XCCDataUpdateCoordinator]):
                             value_display,
                         )
                     return state_value
-                _LOGGER.warning(
+                _LOGGER.debug(
                     "No entity data found for suffix '%s' in type '%s'",
                     self.entity_id_suffix,
                     entity_type_plural,
@@ -473,7 +473,7 @@ class XCCEntity(CoordinatorEntity[XCCDataUpdateCoordinator]):
                         list(type_data.keys())[:10],
                     )
             else:
-                _LOGGER.warning(
+                _LOGGER.debug(
                     "Entity type '%s' not found in coordinator data", entity_type_plural
                 )
                 _LOGGER.debug(
@@ -481,9 +481,9 @@ class XCCEntity(CoordinatorEntity[XCCDataUpdateCoordinator]):
                     list(self.coordinator.data.keys()),
                 )
         else:
-            _LOGGER.warning("No coordinator data available")
+            _LOGGER.debug("No coordinator data available")
 
-        _LOGGER.warning("❌ ENTITY VALUE: %s = None (no data found)", self.entity_id)
+        _LOGGER.debug("❌ ENTITY VALUE: %s = None (no data found)", self.entity_id)
         return None
 
     def _convert_value_for_ha(self, value: Any) -> Any:

@@ -150,7 +150,7 @@ class XCCSwitch(CoordinatorEntity[XCCDataUpdateCoordinator], SwitchEntity):
                     except (ValueError, TypeError):
                         return None
 
-        _LOGGER.warning("No data found for switch entity %s in coordinator", entity_id)
+        _LOGGER.debug("No data found for switch entity %s in coordinator", entity_id)
         return None
 
     async def async_turn_on(self, **kwargs: Any) -> None:
