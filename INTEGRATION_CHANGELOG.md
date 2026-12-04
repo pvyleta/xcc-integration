@@ -2,6 +2,21 @@
 
 All notable changes to the XCC Heat Pump Controller Home Assistant integration.
 
+## [1.16.3] - 2026-12-04
+
+### 🐛 Bug Fixes
+
+#### **Configure opens again**
+On HA 2025.12 and later, the integration's Configure dialog failed with an
+error (HTTP 500 in the log: `property 'config_entry' ... has no setter`).
+It opens normally again. Requires HA 2024.12 or later.
+
+#### **One unreachable moment no longer floods the log**
+When a poll missed a data page, every entity of that page logged a WARNING
+on each read, hundreds of lines for a single network blip. Those lines are
+DEBUG now. The incomplete poll is still logged once, and
+`binary_sensor.xcc_data_incomplete` still reports a gap that persists.
+
 ## [1.16.2] - 2026-11-22
 
 ### 🐛 Bug Fixes
