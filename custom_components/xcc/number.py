@@ -16,6 +16,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import XCCDataUpdateCoordinator
+from .entity_helpers import number_step
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -137,7 +138,11 @@ class XCCNumber(CoordinatorEntity[XCCDataUpdateCoordinator], NumberEntity):
         # Use full float range when limits are not specified
         self._attr_native_min_value = min_val if min_val is not None else -sys.float_info.max
         self._attr_native_max_value = max_val if max_val is not None else sys.float_info.max
-        self._attr_native_step = self._entity_config.get("step", 1.0)
+        explicit_step = self._entity_config.get("step")
+        self._attr_native_step = number_step(
+            explicit_step,
+            (entity_data.get("attributes") or {}).get("internal_name"),
+        )
 
         # Log when using unlimited range for debugging
         if min_val is None or max_val is None:
@@ -154,10 +159,12 @@ class XCCNumber(CoordinatorEntity[XCCDataUpdateCoordinator], NumberEntity):
             self._attr_native_unit_of_measurement = unit
 
         # Set mode based on step size
-        if self._attr_native_step >= 1:
-            self._attr_mode = NumberMode.BOX
-        else:
+        # A slider only where the descriptor asked for a fine step; a step
+        # read off the register format keeps the box (ranges are often open).
+        if explicit_step is not None and explicit_step < 1:
             self._attr_mode = NumberMode.SLIDER
+        else:
+            self._attr_mode = NumberMode.BOX
 
         # Device info - use proper device assignment based on entity's page
         device_info = coordinator.get_device_info_for_entity(base_entity_id)

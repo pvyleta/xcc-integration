@@ -2,6 +2,31 @@
 
 All notable changes to the XCC Heat Pump Controller Home Assistant integration.
 
+## [1.17.0] - 2026-12-23
+
+### ✨ New
+
+#### **Room zones (MZO) can be controlled per zone**
+Each room zone in use now gets its own entities from its `MZONA1<n>.XML` page
+(issue #14): requested room temperature, hysteresis, zone switch, mode,
+attenuation mode and amount, power limit, the attenuation schedule, plus
+read-only actual temperature, valve opening and two status indicators. They
+are named `xcc_mzona<n>_*` (`number.xcc_mzona0_pozadovana`, ...), sit under a
+new "Room Zones" device and carry the zone's own name from the controller,
+or `Zone <n+1>` when it has none.
+
+A zone counts as in use when the controller's main page shows a name or an
+icon for it. Zones without either are not polled. The entities were built
+against pages captured from a controller with no zones in use, so writes on a
+live zone still need confirming by someone who has them.
+
+### 🐛 Bug Fixes
+
+#### **Decimal setpoints can be typed in**
+Number entities stepped by 1, so a value such as 21.5 °C could not be entered
+in the UI. The step now follows the register's own precision (0.1 for
+one-decimal registers) unless the controller's descriptor sets one.
+
 ## [1.16.4] - 2026-12-23
 
 ### 🐛 Bug Fixes

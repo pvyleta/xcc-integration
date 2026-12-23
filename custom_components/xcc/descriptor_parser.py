@@ -467,7 +467,7 @@ class XCCDescriptorParser:
                         "data_type": "real",
                         "min": self._get_float_attr(element, "min"),
                         "max": self._get_float_attr(element, "max"),
-                        "step": self._get_float_attr(element, "step", 1.0),
+                        "step": self._get_float_attr(element, "step"),
                         "digits": self._get_int_attr(element, "digits", 1),
                         "unit": unit,
                         "unit_en": unit,
