@@ -1,7 +1,7 @@
 """Run the integration inside a real Home Assistant, against tests/sample_data.
 
 Only the HTTP layer is fake: discovery, parsing, the coordinator, the entities
-and ``XCCClient.set_value`` are the shipped code. Usage::
+and ``XCCClient.write_register`` are the shipped code. Usage::
 
     from tests.ha_harness import xcc_setup  # noqa: F401  (pytest fixture)
 
@@ -76,7 +76,7 @@ class _FakeResponse:
 
 
 class _FakeSession:
-    """The part of aiohttp.ClientSession that ``XCCClient.set_value`` uses."""
+    """The part of aiohttp.ClientSession that ``XCCClient.write_register`` uses."""
 
     closed = False
 

@@ -46,7 +46,7 @@ from .entity_helpers import (
     process_entities as _process_entities_core,
     qualify_circuit_name,
 )
-from .value_writer import resolve_property
+from .value_writer import format_register_value, resolve_write_target
 from .system_faults import FaultTracker, fault_definitions
 
 _LOGGER = logging.getLogger(__name__)
@@ -314,20 +314,6 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
                         "Error fetching page %s: %s", page_name, xml_content
                     )
 
-            # Parse system configuration entities from main.xml
-            try:
-                main_xml = await asyncio.wait_for(
-                    client.fetch_page("main.xml"),
-                    timeout=DEFAULT_TIMEOUT,
-                )
-                if main_xml and not main_xml.startswith("Error:"):
-                    sysconfig_entities = client.parse_main_xml_config_entities(main_xml)
-                    if sysconfig_entities:
-                        all_entities.extend(sysconfig_entities)
-                        page_counts.append(f"main.xml(sysconfig):{len(sysconfig_entities)}")
-            except Exception as main_err:
-                _LOGGER.debug("Could not parse main.xml config entities: %s", main_err)
-
             # Log consolidated parsing results
             _LOGGER.debug("📄 Parsed %d entities from %d pages: %s", len(all_entities), len(page_counts), ", ".join(page_counts))
             processed_data = self._process_entities(all_entities)
@@ -405,11 +391,10 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
             page = entity["attributes"].get("page", "unknown")
             has_descriptor = prop in self.entity_configs
             is_nast_entity = page.upper().startswith("NAST")
-            is_sysconfig_entity = prop.startswith("SYSCONFIG-")
             bucket = descriptor_stats_by_page.setdefault(
                 page, {"with": [], "without": []}
             )
-            if has_descriptor or is_nast_entity or is_sysconfig_entity:
+            if has_descriptor or is_nast_entity:
                 bucket["with"].append(prop)
             else:
                 bucket["without"].append(prop)
@@ -485,7 +470,6 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
         # Device names and descriptions with language support
         if self.language == LANGUAGE_ENGLISH:
             device_configs = {
-                "SYSCONFIG": {"name": "System Configuration", "model": "Feature & Page Settings"},
                 "SPOT": {"name": "Spot Prices", "model": "Energy Market Data"},
                 "FVEINV": {"name": "PV Inverter", "model": "Solar Inverter Monitor"},
                 "FVE": {"name": "Solar PV System", "model": "Photovoltaic Controller"},
@@ -508,7 +492,6 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
         else:
             # Czech language
             device_configs = {
-                "SYSCONFIG": {"name": "Konfigurace systému", "model": "Nastavení funkcí a stránek"},
                 "SPOT": {"name": "Spotové ceny", "model": "Data energetického trhu"},
                 "FVEINV": {"name": "FV Měnič", "model": "Monitor solárního měniče"},
                 "FVE": {"name": "Fotovoltaický systém", "model": "Fotovoltaický regulátor"},
@@ -595,98 +578,36 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
             if entity_data["type"] == entity_type
         }
 
-    async def async_set_value(self, entity_id: str, value: Any) -> bool:
-        """Set a value on the XCC controller."""
-        return await self.async_set_entity_value(entity_id, value)
-
     async def async_set_entity_value(self, entity_id: str, value: Any) -> bool:
-        """Set a value on the XCC controller (method name expected by entities)."""
-        try:
-            _LOGGER.debug("🎛️ Setting entity %s to value %s", entity_id, value)
+        """Write ``value`` to the register ``entity_id`` was read from.
 
-            resolution = resolve_property(entity_id, self.data, self.entity_configs)
-            prop = resolution.prop
-            internal_name = resolution.internal_name
-            page = resolution.page
-
-            if not prop:
-                _LOGGER.error(
-                    "❌ Could not determine property name for entity %s. Tried methods: %s",
-                    entity_id,
-                    ", ".join(resolution.attempted) if resolution.attempted else "none",
-                )
-                _LOGGER.debug("Available entity types in data: %s", list((self.data or {}).keys()))
-                _LOGGER.debug("Available entity configs: %d properties", len(self.entity_configs))
-                return False
-
-            _LOGGER.debug(
-                "🔍 Property resolution: %s -> %s (method: %s)",
-                entity_id, prop, resolution.method,
-            )
-
-            _LOGGER.debug(
-                "🔧 Setting XCC property %s to value %s for entity %s",
-                prop,
-                value,
+        Returns False (after logging why) when there is no such register or the
+        controller did not take the write; the platforms turn that into an
+        error for the caller.
+        """
+        target = resolve_write_target(entity_id, self.entities)
+        if target is None:
+            _LOGGER.error(
+                "Cannot write %s: no controller register has been read for it",
                 entity_id,
             )
-
-            # Use the persistent client if available, otherwise create a temporary one
-            if self._client is not None:
-                _LOGGER.debug("Using persistent XCC client for property setting")
-                client = self._client
-                try:
-                    success = await client.set_value(
-                        prop, value, internal_name=internal_name, page=page
-                    )
-                    if success:
-                        _LOGGER.debug("✅ Successfully set XCC property %s to %s", prop, value)
-                        # Request immediate data refresh to update state
-                        _LOGGER.debug("Requesting data refresh after successful property set")
-                        await self.async_request_refresh()
-                        return True
-                    else:
-                        _LOGGER.error("❌ Failed to set XCC property %s to %s (client returned False)", prop, value)
-                        return False
-                except Exception as client_err:
-                    _LOGGER.error("❌ Exception during property setting with persistent client: %s", client_err)
-                    return False
-            else:
-                _LOGGER.debug("Creating temporary XCC client for property setting")
-                from .xcc_client import XCCClient
-
-                # Use same cookie file for temporary clients
-                cookie_file = f"{self.hass.config.config_dir}/.xcc_session_{self.ip_address.replace('.', '_')}.json"
-                try:
-                    async with XCCClient(
-                        ip=self.ip_address,
-                        username=self.username,
-                        password=self.password,
-                        cookie_file=cookie_file,
-                    ) as client:
-                        success = await client.set_value(
-                            prop, value, internal_name=internal_name, page=page
-                        )
-                        if success:
-                            _LOGGER.debug("✅ Successfully set XCC property %s to %s", prop, value)
-                            # Request immediate data refresh to update state
-                            _LOGGER.debug("Requesting data refresh after successful property set")
-                            await self.async_request_refresh()
-                            return True
-                        else:
-                            _LOGGER.error("❌ Failed to set XCC property %s to %s (client returned False)", prop, value)
-                            return False
-                except Exception as client_err:
-                    _LOGGER.error("❌ Exception during property setting with temporary client: %s", client_err)
-                    return False
-
-        except Exception as err:
-            # Use locals().get() to safely access entity_id in case exception occurs before it's used
-            entity_id_safe = locals().get('entity_id', entity_id)  # entity_id is the parameter
-            _LOGGER.error("❌ Unexpected error setting value for entity %s: %s", entity_id_safe, err)
-            import traceback
-            _LOGGER.debug("Full traceback: %s", traceback.format_exc())
             return False
+        if self._client is None:
+            _LOGGER.error("Cannot write %s: not connected to the controller", entity_id)
+            return False
+
+        text = format_register_value(target.register, value)
+        _LOGGER.debug(
+            "Writing %s (%s): %s=%s on %s",
+            entity_id, target.prop, target.register, text, target.page,
+        )
+        if not await self._client.write_register(target.page, target.register, text):
+            _LOGGER.error(
+                "Controller did not accept %s=%s for %s", target.prop, text, entity_id
+            )
+            return False
+        await self.async_request_refresh()
+        return True
 
     async def async_shutdown(self) -> None:
         """Shutdown the coordinator and clean up resources."""

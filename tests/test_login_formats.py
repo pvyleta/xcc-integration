@@ -186,7 +186,7 @@ async def test_write_on_expired_session_reauthenticates_and_retries(client, logi
     client.session = WriteSession([login_page, DATA])
     client._test_session = AsyncMock(return_value=False)
     client._authenticate = AsyncMock()
-    assert await client.set_value("TUVMINIMALNI", "45", internal_name="__R1_REAL_.1f")
+    assert await client.write_register("TUV11.XML", "__R1_REAL_.1f", "45")
     client._authenticate.assert_awaited_once()
     assert client.session.posts == [
         ("http://192.0.2.1/TUV11.XML", {"__R1_REAL_.1f": "45"})
@@ -198,7 +198,7 @@ async def test_write_still_rejected_after_reauthentication_fails(client):
     client.session = WriteSession([MODERN, MODERN])
     client._test_session = AsyncMock(return_value=False)
     client._authenticate = AsyncMock()
-    assert not await client.set_value("TUVMINIMALNI", "45", internal_name="__R1_REAL_.1f")
+    assert not await client.write_register("TUV11.XML", "__R1_REAL_.1f", "45")
     assert len(client.session.posts) == 2
 
 
@@ -207,7 +207,7 @@ async def test_write_still_rejected_after_reauthentication_fails(client):
 async def test_accepted_write_is_sent_once(client, body):
     client.session = WriteSession([body])
     client._authenticate = AsyncMock()
-    assert await client.set_value("TUVMINIMALNI", "45", internal_name="__R1_REAL_.1f")
+    assert await client.write_register("TUV11.XML", "__R1_REAL_.1f", "45")
     client._authenticate.assert_not_awaited()
     assert len(client.session.posts) == 1
 

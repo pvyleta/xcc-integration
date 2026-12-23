@@ -13,7 +13,6 @@ import re
 import sys
 from pathlib import Path
 from types import ModuleType
-from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -41,6 +40,7 @@ _descriptor_parser = _load_module("descriptor_parser", "descriptor_parser.py")
 _const = _load_module("_xcc_const_ns", "const.py")
 _entity_helpers = _load_module("_xcc_entity_helpers_ns", "entity_helpers.py")
 _xcc_client = _load_module("_xcc_client_ns", "xcc_client.py")
+_value_writer = _load_module("_xcc_value_writer_ns", "value_writer.py")
 
 _circuit_base_props = _entity_helpers._circuit_base_props
 _normalize_page_to_device = _entity_helpers._normalize_page_to_device
@@ -52,12 +52,12 @@ lookup_with_normalized_fallback = _entity_helpers.lookup_with_normalized_fallbac
 process_entities = _entity_helpers.process_entities
 
 CIRCUIT_GLOBAL_PROPS = _xcc_client.CIRCUIT_GLOBAL_PROPS
-XCCClient = _xcc_client.XCCClient
 circuit_from_okruh_page = _xcc_client.circuit_from_okruh_page
 okruh_data_page = _xcc_client.okruh_data_page
 ordered_unique_pages = _xcc_client.ordered_unique_pages
 parse_xml_entities = _xcc_client.parse_xml_entities
 qualify_circuit_prop = _xcc_client.qualify_circuit_prop
+resolve_write_target = _value_writer.resolve_write_target
 unqualify_circuit_prop = _xcc_client.unqualify_circuit_prop
 
 SAMPLE_DIR = Path(__file__).parent / "sample_data"
@@ -353,20 +353,6 @@ class TestCircuitNamesFromCapture:
 
 @needs_circuit_pages
 class TestCircuitWriteRouting:
-    @staticmethod
-    def _client():
-        client = XCCClient("192.168.1.100", "xcc", "xcc")
-        client.fetch_page = AsyncMock(side_effect=lambda page: read_sample_xml(SAMPLE_DIR / page))
-        response = MagicMock(status=200)
-        response.read = AsyncMock(return_value=b"")
-        cm = MagicMock()
-        cm.__aenter__ = AsyncMock(return_value=response)
-        cm.__aexit__ = AsyncMock(return_value=False)
-        client.session = MagicMock()
-        client.session.post = MagicMock(return_value=cm)
-        return client
-
-    @pytest.mark.asyncio
     @pytest.mark.parametrize(
         ("prop", "base"),
         [
@@ -375,18 +361,15 @@ class TestCircuitWriteRouting:
             ("OKRUH1-US-MON-TON1", "US-MON-TON1"),
         ],
     )
-    async def test_posts_circuit_register_to_circuit_page(self, prop, base):
+    def test_circuit_entity_writes_its_own_register_on_its_own_page(self, prop, base):
         page = okruh_data_page(circuit_of_prop(prop))
-        client = self._client()
+        entity_id = "xcc_" + prop.lower().replace("-", "_")
 
-        assert await client.set_value(prop, "1") is True
+        target = resolve_write_target(entity_id, _circuit_entities())
 
-        client.fetch_page.assert_awaited_once_with(page)
-        (url,), kwargs = client.session.post.call_args
-        assert url.endswith(f"/{page}")
         xml = read_sample_xml(SAMPLE_DIR / page)
         name = re.search(rf'<INPUT P="{re.escape(base)}" NAME="([^"]+)"', xml).group(1)
-        assert kwargs["data"] == {name: "1"}
+        assert (target.prop, target.page, target.register) == (prop, page, name)
 
 
 class TestPageOrder:
