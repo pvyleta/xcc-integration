@@ -170,6 +170,25 @@ def number_step(configured_step: float | None, internal_name: str | None) -> flo
     return 10 ** -int(match.group(1)) if match else 1.0
 
 
+_NUMERIC_REGISTER_RE = re.compile(r"_(?:L?REAL|U?[SD]?INT)_")
+_TEXT_DATA_TYPES = frozenset({"time", "date", "datetime", "string", "bool"})
+
+
+def is_numeric_register(
+    internal_name: str | None, descriptor_data_type: str | None = None
+) -> bool:
+    """True when a read-only value is a number worth recording statistics for.
+
+    The register NAME carries its type (``__R60812_REAL_.1f``, ``_USINT_u``);
+    strings, datetimes and flags are ``_STRING``, ``_DT_`` and ``_BOOL_``. A
+    descriptor that shows the value as a time, a date or a flag wins over a
+    numeric register.
+    """
+    if (descriptor_data_type or "").lower() in _TEXT_DATA_TYPES:
+        return False
+    return bool(_NUMERIC_REGISTER_RE.search(internal_name or ""))
+
+
 def format_entity_id_suffix(prop: str) -> str:
     """Format an XCC property name into a valid Home Assistant entity-ID suffix.
 
