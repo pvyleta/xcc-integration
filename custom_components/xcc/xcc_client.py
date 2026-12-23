@@ -181,6 +181,10 @@ def unqualify_circuit_prop(prop: str) -> tuple[tuple[str, ...], int | None]:
     return (f"{_CIRCUIT_PROP_PREFIX}{rest}", rest), int(match.group(1))
 
 
+class XCCAuthError(Exception):
+    """The controller answered the login and refused the credentials."""
+
+
 class XCCClient:
     """Client for XCC heat pump controller communication."""
 
@@ -945,7 +949,7 @@ class XCCClient:
                     self._is_login_page(response_text),
                     response_text[:200],
                 )
-                raise Exception("Authentication failed")
+                raise XCCAuthError("Authentication failed")
 
             _LOGGER.info("Authentication successful for %s", self.ip)
 
