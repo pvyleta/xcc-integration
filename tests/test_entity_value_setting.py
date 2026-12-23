@@ -10,87 +10,6 @@ pytest.importorskip("homeassistant")
 
 from unittest.mock import Mock, AsyncMock, patch
 
-def test_coordinator_property_extraction():
-    """Test that coordinator can extract property names from entity data."""
-    
-    # Mock coordinator with entity data
-    mock_coordinator = Mock()
-    mock_coordinator.data = {
-        'numbers': {
-            'number.xcc_tuvpozadovana': {
-                'state': '49.5',
-                'attributes': {'prop': 'TUVPOZADOVANA', 'unit': '°C'}
-            }
-        },
-        'switches': {
-            'switch.xcc_tsc_povoleni': {
-                'state': '1',
-                'attributes': {'prop': 'TSC-POVOLENI', 'friendly_name': 'Sanitation switch'}
-            }
-        },
-        'selects': {
-            'select.xcc_tuvtopitexterne': {
-                'state': '1',
-                'attributes': {'prop': 'TUVTOPITEXTERNE', 'friendly_name': 'DHW heat up by'}
-            }
-        },
-        'entities': [
-            {
-                'entity_id': 'number.xcc_fallback_test',
-                'prop': 'FALLBACK-PROP',
-                'state': '25.5'
-            }
-        ]
-    }
-    
-    # Test property extraction logic (simulating coordinator logic)
-    def extract_property(entity_id):
-        prop = None
-        
-        # First, try to find the property in the coordinator's entity data
-        for entity_type in ["numbers", "switches", "selects"]:
-            entities_data = mock_coordinator.data.get(entity_type, {})
-            if entity_id in entities_data:
-                entity_data = entities_data[entity_id]
-                # Look for prop in the attributes
-                prop = entity_data.get("attributes", {}).get("prop")
-                if prop:
-                    break
-        
-        # If not found in type-specific data, try the general entities list
-        if not prop:
-            for entity in mock_coordinator.data.get("entities", []):
-                if entity.get("entity_id") == entity_id:
-                    prop = entity.get("prop", "").upper()
-                    if prop:
-                        break
-        
-        # If still not found, try to derive from entity_id
-        if not prop:
-            # Remove common prefixes and convert to uppercase
-            prop = entity_id.replace("number.xcc_", "").replace("switch.xcc_", "").replace("select.xcc_", "")
-            prop = prop.replace("number.", "").replace("switch.", "").replace("select.", "")
-            prop = prop.upper()
-        
-        return prop
-    
-    # Test property extraction for different entity types
-    test_cases = [
-        ('number.xcc_tuvpozadovana', 'TUVPOZADOVANA'),
-        ('switch.xcc_tsc_povoleni', 'TSC-POVOLENI'),
-        ('select.xcc_tuvtopitexterne', 'TUVTOPITEXTERNE'),
-        ('number.xcc_fallback_test', 'FALLBACK-PROP'),  # From entities list
-        ('number.xcc_unknown_entity', 'UNKNOWN_ENTITY'),  # Derived from entity_id
-    ]
-    
-    for entity_id, expected_prop in test_cases:
-        extracted_prop = extract_property(entity_id)
-        assert extracted_prop == expected_prop, \
-            f"Expected property '{expected_prop}' for entity '{entity_id}', got '{extracted_prop}'"
-    
-    print("✅ Property extraction test passed for all entity types")
-
-
 def test_xcc_client_set_value():
     """Test XCC client set_value method structure."""
 
@@ -218,7 +137,6 @@ if __name__ == "__main__":
     print("=" * 50)
     
     try:
-        test_coordinator_property_extraction()
         test_xcc_client_set_value()
         test_xcc_client_set_value_structure()
         test_entity_value_setting_integration()

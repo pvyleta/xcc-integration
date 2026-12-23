@@ -138,36 +138,6 @@ def test_visibility_options_comparison():
     print(f"\n✅ Visibility options comparison completed!")
 
 
-def test_simple_ignore_visibility_demo():
-    """Demonstrate how to simply ignore all visibility conditions."""
-    
-    print(f"\n=== SIMPLE SOLUTION: IGNORE ALL VISIBILITY ===")
-    
-    print(f"🔧 To load ALL entities regardless of visibility conditions:")
-    print(f"")
-    print(f"1. In descriptor_parser.py, modify _determine_entity_config():")
-    print(f"   # Comment out the visibility check:")
-    print(f"   # if not self.ignore_visibility and not self._is_element_visible(element):")
-    print(f"   #     return None")
-    print(f"")
-    print(f"2. Or set ignore_visibility=True when creating the parser:")
-    print(f"   parser = XCCDescriptorParser(ignore_visibility=True)")
-    print(f"")
-    print(f"✅ PROS:")
-    print(f"  - Simple solution")
-    print(f"  - Maximum entity coverage")
-    print(f"  - No complex visibility logic needed")
-    print(f"  - You get ALL possible entities including TUVMINIMALNI")
-    print(f"")
-    print(f"❌ CONS:")
-    print(f"  - Some entities might show irrelevant values")
-    print(f"  - UI might be cluttered")
-    print(f"  - Not respecting XCC's intended design")
-    print(f"")
-    print(f"🎯 RESULT: You would see ~858 entities instead of ~661")
-    print(f"   Including TUVMINIMALNI and all other conditional entities")
-
-
 if __name__ == "__main__":
     """Run tests directly for debugging."""
     print("🧪 Running XCC Visibility Options Tests")
@@ -175,7 +145,6 @@ if __name__ == "__main__":
     
     try:
         test_visibility_options_comparison()
-        test_simple_ignore_visibility_demo()
         
         print("\n" + "=" * 60)
         print("🎉 VISIBILITY OPTIONS ANALYSIS COMPLETE!")

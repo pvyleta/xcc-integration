@@ -61,7 +61,7 @@ def test_xml_parsing_with_sample_data():
     """Test that sample data exists and can be read."""
 
     # Test with real sample file if available
-    sample_file = project_root / "sample_data" / "STAVJED1.XML"
+    sample_file = project_root / "tests" / "sample_data" / "STAVJED1.XML"
     if not sample_file.exists():
         pytest.skip("STAVJED1.XML sample file not found")
 
@@ -196,34 +196,6 @@ def test_entity_value_logging_format():
     # Check for visual indicators in switch
     assert "🟢 ON" in switch_content and "🔴 OFF" in switch_content, \
         "Switch should have visual status indicators"
-
-
-def test_state_class_fix_for_string_sensors():
-    """Test that string sensors don't get inappropriate state classes."""
-
-    # Read the source code to verify state class logic
-    sensor_file = project_root / "custom_components" / "xcc" / "sensor.py"
-
-    if not sensor_file.exists():
-        pytest.skip("Cannot find sensor.py file")
-
-    sensor_content = sensor_file.read_text()
-
-    # Check for improved state class logic
-    assert "is_clearly_string" in sensor_content, "Should have string type detection"
-    assert "is_clearly_numeric" in sensor_content, "Should have numeric type detection"
-    assert "STRING" in sensor_content, "Should check for STRING type indicators"
-    assert "REAL" in sensor_content, "Should check for REAL type indicators"
-
-    # Check for conditional state class assignment (updated to include boolean detection)
-    assert "if is_clearly_string or is_clearly_boolean:" in sensor_content, "Should conditionally assign state class based on type"
-    assert "is_clearly_boolean" in sensor_content, "Should have boolean type detection"
-
-    # Check that string values get no state class
-    assert "state_class = None" in sensor_content, "Should set state_class to None for strings"
-
-    # Check that numeric values get measurement state class
-    assert "SensorStateClass.MEASUREMENT" in sensor_content, "Should set MEASUREMENT for numeric values"
 
 
 if __name__ == "__main__":

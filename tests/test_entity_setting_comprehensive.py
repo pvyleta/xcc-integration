@@ -10,96 +10,6 @@ pytest.importorskip("homeassistant")
 
 from unittest.mock import Mock, AsyncMock, patch
 
-def test_property_name_resolution():
-    """Test that property names are correctly resolved from entity IDs."""
-    
-    from custom_components.xcc.coordinator import XCCDataUpdateCoordinator
-    
-    # Mock the coordinator with test data
-    coordinator = Mock(spec=XCCDataUpdateCoordinator)
-    coordinator.data = {
-        'numbers': {
-            'number.xcc_taltteplotazasobnikumin': {
-                'attributes': {'prop': 'TALTTEPLOTAZASOBNIKUMIN'}
-            }
-        },
-        'entities': [
-            {
-                'entity_id': 'number.xcc_test_entity',
-                'prop': 'TEST_PROP'
-            }
-        ]
-    }
-    coordinator.entity_configs = {
-        'ANOTHER_PROP': {'entity_type': 'number'}
-    }
-    
-    # Test the property resolution logic
-    def simulate_property_resolution(entity_id):
-        """Simulate the property resolution logic from async_set_entity_value"""
-        prop = None
-        search_methods = []
-
-        # Method 1: Try to find the property in the coordinator's entity data
-        for entity_type in ["numbers", "switches", "selects"]:
-            entities_data = coordinator.data.get(entity_type, {})
-            if entity_id in entities_data:
-                entity_data = entities_data[entity_id]
-                prop = entity_data.get("attributes", {}).get("prop")
-                if prop:
-                    search_methods.append(f"found in {entity_type} data")
-                    break
-
-        # Method 2: If not found in type-specific data, try the general entities list
-        if not prop:
-            for entity in coordinator.data.get("entities", []):
-                if entity.get("entity_id") == entity_id:
-                    prop = entity.get("prop", "").upper()
-                    if prop:
-                        search_methods.append("found in general entities list")
-                        break
-
-        # Method 3: Try entity configs (descriptor data)
-        if not prop:
-            entity_suffix = entity_id.replace("number.xcc_", "").replace("switch.xcc_", "").replace("select.xcc_", "")
-            for config_prop, config in coordinator.entity_configs.items():
-                if config_prop.lower() == entity_suffix.upper():
-                    prop = config_prop
-                    search_methods.append("found in entity configs")
-                    break
-
-        # Method 4: If still not found, try to derive from entity_id
-        if not prop:
-            prop = (
-                entity_id.replace("number.xcc_", "")
-                .replace("switch.xcc_", "")
-                .replace("select.xcc_", "")
-            )
-            prop = (
-                prop.replace("number.", "")
-                .replace("switch.", "")
-                .replace("select.", "")
-            )
-            prop = prop.upper()
-            search_methods.append("derived from entity_id")
-
-        return prop, search_methods
-
-    # Test cases
-    test_cases = [
-        ("number.xcc_taltteplotazasobnikumin", "TALTTEPLOTAZASOBNIKUMIN", "found in numbers data"),
-        ("number.xcc_test_entity", "TEST_PROP", "found in general entities list"),
-        ("number.xcc_unknown_entity", "UNKNOWN_ENTITY", "derived from entity_id"),
-    ]
-
-    for entity_id, expected_prop, expected_method in test_cases:
-        prop, methods = simulate_property_resolution(entity_id)
-        assert prop == expected_prop, f"Property resolution failed for {entity_id}: expected {expected_prop}, got {prop}"
-        assert expected_method in methods, f"Expected method {expected_method} not found in {methods}"
-
-    print("✅ Property name resolution test passed")
-
-
 @pytest.mark.asyncio
 async def test_coordinator_set_entity_value_success():
     """Test successful entity value setting through coordinator."""
@@ -383,7 +293,6 @@ if __name__ == "__main__":
     print("=" * 60)
     
     try:
-        test_property_name_resolution()
         test_number_entity_validation()
         test_encoding_handling_simulation()
 
