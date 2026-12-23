@@ -56,3 +56,53 @@ def test_initial_clear_quiet_and_unknown_visibility_rejected():
     assert tracker.update(snapshot()) == []
     with pytest.raises(ValueError):
         module.fault_definitions(DESCRIPTOR.replace('1;A0B;1','2;A0B;1'))
+
+
+# --- Real controller capture (no fault active at capture time) -------------
+
+from tests.sample_io import read_sample_xml  # noqa: E402
+
+SAMPLES = Path(__file__).parent / "sample_data"
+
+
+def _real():
+    return (read_sample_xml(SAMPLES / "diag.xml"), read_sample_xml(SAMPLES / "DIAG1.XML"))
+
+
+def test_real_descriptor_yields_only_current_error_rows():
+    descriptor, _ = _real()
+    labels = module.fault_definitions(descriptor)
+    assert len(labels) == 169
+    assert labels["A0B"] == "Flow error HP1"
+    assert labels["CHYBY-TUVSANITERR"] == "DHW heating element error"
+    # Display variants live in the same packed bytes but are not error rows.
+    assert not any(code.startswith("VARIANTAZOBRAZ") for code in labels)
+    # The controller's English labels repeat; codes are the identity.
+    assert len(set(labels.values())) < len(labels)
+    assert len(set(module.fault_definitions(descriptor, False).values())) == len(labels)
+
+
+def test_real_all_clear_snapshot_is_complete_and_quiet():
+    descriptor, data = _real()
+    tracker = module.FaultTracker()
+    tracker.definitions = module.fault_definitions(descriptor)
+    assert tracker.update(data) == []
+    assert tracker.available and tracker.active == {}
+
+
+def test_real_packed_byte_with_display_bit_set_is_not_a_fault():
+    descriptor, data = _real()
+    assert 'VARIANTAZOBRAZCERPADLA' in data
+    snap = module.fault_snapshot(data, module.fault_definitions(descriptor))
+    assert not any(snap.values())
+
+
+def test_real_snapshot_decodes_a_raised_packed_bit():
+    descriptor, data = _real()
+    packed = 'PS=";A2B;A2F;A2C;A2D;A2E;A2G;A2BOMER" NAME="__R1976_USINT_u" VALUE="0"'
+    assert packed in data
+    tracker = module.FaultTracker()
+    tracker.definitions = module.fault_definitions(descriptor)
+    tracker.update(data)
+    changes = tracker.update(data.replace(packed, packed.replace('VALUE="0"', 'VALUE="2"')))
+    assert changes == [("A2B", "Flow error HP3", True)]

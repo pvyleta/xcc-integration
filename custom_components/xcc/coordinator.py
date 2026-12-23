@@ -51,6 +51,8 @@ from .system_faults import FaultTracker, fault_definitions
 
 _LOGGER = logging.getLogger(__name__)
 
+FAULT_DEFINITION_ATTEMPTS = 3
+
 # HA 2026.8 added via_device_id (a device registry id) and deprecated the
 # (domain, identifier) via_device tuple, removed in 2027.8. Older cores reject
 # via_device_id outright.
@@ -92,6 +94,7 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
         self.entity_configs = {}  # Cached entity configurations
         self._descriptors_loaded = False  # Track if descriptors have been loaded
         self.system_faults = FaultTracker()
+        self._fault_definition_attempts = 0
 
         # One-shot flag set by ``async_setup_entry`` when the user opted in
         # to entity-ID regeneration. ``XCCEntity._migrate_legacy_entity_id``
@@ -241,7 +244,13 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
 
             # Diagnostics stay separate from generic discovery: no reset controls.
             self.system_faults.available = False
-            if not self.system_faults.definitions:
+            if (
+                not self.system_faults.definitions
+                and self._fault_definition_attempts < FAULT_DEFINITION_ATTEMPTS
+            ):
+                # Capped: a controller without the page must not cost a request
+                # every poll, a transient miss at startup must not lose the sensor.
+                self._fault_definition_attempts += 1
                 try:
                     descriptor = await client.fetch_page("diag.xml?tab=1")
                     self.system_faults.definitions = fault_definitions(
