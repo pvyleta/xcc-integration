@@ -420,6 +420,72 @@ HIDDEN_BINARY_SENSORS: dict = {
     },
 }
 
+ENGLISH_NAME_OVERRIDES: dict[str, dict[str, str]] = {
+    # The heating-circuit descriptor translates the individual column labels
+    # but omits text_en for the parent row ("Přetápění z FVE").  Supply complete
+    # names so English mode never combines that Czech prefix with English text.
+    "TO-FVEPRETOPENI-PRIORITA": {
+        "friendly_name_en": "PV overheating - Priority"
+    },
+    "TO-FVEPRETOPENI-PREBYTEK": {
+        "friendly_name_en": "PV overheating - Minimum surplus"
+    },
+    "TO-FVEPRETOPENI-T": {
+        "friendly_name_en": "PV overheating - Overheat by"
+    },
+    "TO-FVEPRETOPENI-POVOLENI": {
+        "friendly_name_en": "PV overheating - Enable"
+    },
+    "FVESTATS-SSR-OUTPUT0": {"friendly_name_en": "SSR output 1"},
+    "FVESTATS-SSR-OUTPUT1": {"friendly_name_en": "SSR output 2"},
+    "FVESTATS-SSR-OUTPUT2": {"friendly_name_en": "SSR output 3"},
+    "FVESTATS-SSR-SPOTREBASUM": {"friendly_name_en": "Total SSR power"},
+    "FVE-SSR-OUTPUT0-ENABLED": {"friendly_name_en": "SSR output 1 enabled"},
+    "FVE-NZUCHARGELIMITENABLED": {
+        "friendly_name_en": (
+            "Charge battery only after the permitted grid export is reached"
+        )
+    },
+    "FVESTATS-NZUCHARGELIMITACTIVE": {
+        "friendly_name_en": "Charging limitation active"
+    },
+    "FVE-NODISCHRGLOWPRICEENABLED": {
+        "friendly_name_en": (
+            "Disable battery discharge when the electricity price is low"
+        )
+    },
+    "FVE-NODISCHRGLOWPRICE": {
+        "friendly_name_en": (
+            "Do not discharge battery below this electricity price"
+        )
+    },
+    "FVE-CHARGEATCHEAPHOUR": {
+        "friendly_name_en": (
+            "Charge battery from the grid when the electricity price is low"
+        )
+    },
+    "FVE-CHARGEATCHEAPMAXPRICE": {
+        "friendly_name_en": (
+            "Charge battery from the grid below this electricity price"
+        )
+    },
+    "FVE-CHARGEATCHEAPMAXSOC": {
+        "friendly_name_en": "Stop grid charging above this battery SOC"
+    },
+    "FVE-CHARGEATCHEAPCHRGPOWER": {"friendly_name_en": "Grid charging power"},
+}
+
+for _slot in range(3):
+    ENGLISH_NAME_OVERRIDES[f"FLASH-HEADER{_slot}-NAME"] = {
+        "friendly_name_en": f"Backup slot {_slot + 1} name"
+    }
+    ENGLISH_NAME_OVERRIDES[f"FLASH-HEADER{_slot}-VERSION"] = {
+        "friendly_name_en": f"Backup slot {_slot + 1} version"
+    }
+    ENGLISH_NAME_OVERRIDES[f"FLASH-HEADER{_slot}-DATETIME"] = {
+        "friendly_name_en": f"Backup slot {_slot + 1} date"
+    }
+
 # Room zones (mzona.xml, shared by every MZONA1<n>.XML). Keyed by the page's
 # own prop; the MZONA<n>-* entities inherit these through the twin lookup.
 # Only what the descriptor gets wrong or leaves out:
