@@ -22,7 +22,6 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .const import (
     CONF_LANGUAGE,
-    CONF_SCAN_INTERVAL,
     DEFAULT_LANGUAGE,
     DEFAULT_MISSING_PAGE_ALERT_POLLS,
     DEFAULT_POLL_TIMEOUT,
@@ -42,6 +41,7 @@ from .entity_helpers import (
     lookup_with_normalized_fallback,
     missing_data_pages,
     next_gather_health,
+    configured_scan_interval,
     normalize_property_name,
     process_entities as _process_entities_core,
     qualify_circuit_name,
@@ -73,7 +73,9 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
         self.language = entry.data.get(CONF_LANGUAGE, DEFAULT_LANGUAGE)
 
         # Set update interval from config or default
-        scan_interval = entry.data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+        scan_interval = configured_scan_interval(
+            entry.data, entry.options, DEFAULT_SCAN_INTERVAL
+        )
         update_interval = timedelta(seconds=scan_interval)
 
         super().__init__(
@@ -487,7 +489,7 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
                 "SPOT": {"name": "Spot Prices", "model": "Energy Market Data"},
                 "FVEINV": {"name": "PV Inverter", "model": "Solar Inverter Monitor"},
                 "FVE": {"name": "Solar PV System", "model": "Photovoltaic Controller"},
-                "BIV": {"name": "Heat Pump", "model": "Bivalent Heat Pump"},
+                "BIV": {"name": "Auxiliary Source", "model": "Bivalent Auxiliary Source"},
                 "BIVTUV": {"name": "DHW Bivalent Source", "model": "External DHW Heater"},
                 "OKRUH": {"name": "Heating Circuits", "model": "Heating Zone Controller"},
                 "MZONA": {"name": "Room Zones", "model": "Multi-Zone Room Control"},
@@ -510,7 +512,7 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
                 "SPOT": {"name": "Spotové ceny", "model": "Data energetického trhu"},
                 "FVEINV": {"name": "FV Měnič", "model": "Monitor solárního měniče"},
                 "FVE": {"name": "Fotovoltaický systém", "model": "Fotovoltaický regulátor"},
-                "BIV": {"name": "Tepelné čerpadlo", "model": "Bivalentní tepelné čerpadlo"},
+                "BIV": {"name": "Bivalentní zdroj", "model": "Bivalentní zdroj"},
                 "BIVTUV": {"name": "Bivalentní zdroj TUV", "model": "Externí ohřev TUV"},
                 "OKRUH": {"name": "Topné okruhy", "model": "Regulátor topných zón"},
                 "MZONA": {"name": "Zóny místností", "model": "Multizónové ovládání"},

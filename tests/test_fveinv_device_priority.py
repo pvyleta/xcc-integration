@@ -135,7 +135,7 @@ def test_fveinv_device_info_english():
                 "SPOT": {"name": "Spot Prices", "model": "Energy Market Data"},
                 "FVEINV": {"name": "PV Inverter", "model": "Solar Inverter Monitor"},
                 "FVE": {"name": "Solar PV System", "model": "Photovoltaic Controller"},
-                "BIV": {"name": "Heat Pump", "model": "Bivalent Heat Pump"},
+                "BIV": {"name": "Auxiliary Source", "model": "Bivalent Auxiliary Source"},
                 "OKRUH": {"name": "Heating Circuits", "model": "Heating Zone Controller"},
                 "TUV1": {"name": "Hot Water System", "model": "Domestic Hot Water"},
                 "STAVJED": {"name": "Unit Status", "model": "System Status Monitor"},
