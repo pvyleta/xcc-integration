@@ -559,6 +559,21 @@ MZONA_DESCRIPTOR: dict = {
     },
 }
 
+# Props a descriptor offers as a control that must stay read-only in HA.
+READ_ONLY_PINS: dict = {
+    # nast.xml puts nine buttons on this one register: save, load and delete
+    # for each of three settings backups, told apart only by the value written.
+    # One entity cannot stand for nine actions, and a wrong value overwrites or
+    # deletes the heat pump's settings.
+    "FLASH-READWRITE": {
+        "friendly_name": "Záloha nastavení - příkaz",
+        "friendly_name_en": "Settings backup command",
+        "unit": "",
+        "entity_type": "sensor",
+        "writable": False,
+    },
+}
+
 # Single descriptor-override table consumed by the coordinator at descriptor-load time.
 # Sources are grouped above purely for readability; semantically all entries replace any
 # config inferred from descriptor XML or from the _BOOL_i register suffix:
@@ -566,10 +581,12 @@ MZONA_DESCRIPTOR: dict = {
 #   * HIDDEN_SWITCHES        — promotes hidden _BOOL_i fields to writable switches
 #   * HIDDEN_BINARY_SENSORS  — pins read-only _BOOL_i status fields as binary_sensor
 #   * MZONA_DESCRIPTOR       — fixes for the shared room-zone descriptor
-# Add new manual overrides to whichever of the three source dicts fits the intent.
+#   * READ_ONLY_PINS         — controls that must not be offered in HA
+# Add new manual overrides to whichever of the source dicts fits the intent.
 DESCRIPTOR_OVERRIDES: dict = {
     **STATUS_XML_DESCRIPTOR,
     **HIDDEN_SWITCHES,
     **HIDDEN_BINARY_SENSORS,
     **MZONA_DESCRIPTOR,
+    **READ_ONLY_PINS,
 }

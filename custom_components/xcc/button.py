@@ -95,11 +95,16 @@ class XCCButton(XCCEntity, ButtonEntity):
         # Store entity_data for button-specific functionality
         self._entity_data = entity_data
 
+        # Explicit, like every other platform: otherwise HA slugs the device
+        # and feature names into the entity_id.
+        self.entity_id = f"button.{entity_id}"
+
         # Button-specific attributes
         self._attr_entity_category = None  # Buttons are typically configuration entities
 
-        # Get button action value if specified
-        self._button_value = entity_data.get("value")
+        # What a press writes: the value of the descriptor's <button> element.
+        prop = entity_data.get("prop", "").upper()
+        self._button_value = coordinator.get_entity_config(prop).get("value")
         
         _LOGGER.debug(
             "🔘 Button entity created: %s | Value: %s",
@@ -116,7 +121,9 @@ class XCCButton(XCCEntity, ButtonEntity):
             # Use the button value if specified, otherwise use a default action value
             value = self._button_value if self._button_value is not None else "1"
             
-            success = await self.coordinator.async_set_value(prop, value)
+            success = await self.coordinator.async_set_entity_value(
+                self._entity_data["entity_id"], value
+            )
             
             if success:
                 _LOGGER.debug("✅ Button action successful: %s = %s", prop, value)
