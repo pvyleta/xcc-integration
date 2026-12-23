@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Ask a question
+    url: https://github.com/pvyleta/xcc-integration/discussions/categories/q-a
+    about: Questions about installing or using the integration go to Discussions, in English or Czech.
