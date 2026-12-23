@@ -110,7 +110,9 @@ class XCCConfigFlow(ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
     # 2: registry names written by older versions cleared (async_migrate_entry).
-    MINOR_VERSION = 2
+    # 3: undocumented switches disabled once (async_setup_entry: it needs the
+    #    first poll to know which they are).
+    MINOR_VERSION = 3
 
     @staticmethod
     @callback

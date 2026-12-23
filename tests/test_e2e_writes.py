@@ -10,11 +10,14 @@ pytest.importorskip("pytest_homeassistant_custom_component")
 from homeassistant.exceptions import HomeAssistantError  # noqa: E402
 
 from custom_components.xcc.entity_helpers import register_scale  # noqa: E402
+from homeassistant.helpers import entity_registry as er  # noqa: E402
+
 from tests.ha_harness import (  # noqa: E402, F401
     IP,
     fail_if_any,
     fake_controller,
     registry_entries,
+    running,
     xcc_id,
     xcc_setup,
 )
@@ -75,6 +78,15 @@ def _write_problem(requests, error, live, value: str | None = None) -> str | Non
 async def test_every_switch_writes_its_own_register(hass, xcc_setup):
     entry, coordinator, client = await xcc_setup()
     problems = []
+    registry = er.async_get(hass)
+    # Undocumented switches are created disabled; this test wants all of them.
+    for e in registry_entries(hass, entry, "switch"):
+        if e.disabled_by is not None:
+            registry.async_update_entity(e.entity_id, disabled_by=None)
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    entry, coordinator, client = running(hass, entry)
+
     for e in registry_entries(hass, entry, "switch"):
         live = coordinator.data["switches"][xcc_id(e)]
         for service, value in (("turn_on", "1"), ("turn_off", "0")):

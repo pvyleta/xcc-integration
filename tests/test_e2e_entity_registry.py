@@ -9,6 +9,7 @@ pytest.importorskip("pytest_homeassistant_custom_component")
 
 from homeassistant.helpers import entity_registry as er  # noqa: E402
 
+from custom_components.xcc.config_flow import XCCConfigFlow  # noqa: E402
 from tests.ha_harness import (  # noqa: E402, F401
     fail_if_any,
     fake_controller,
@@ -101,7 +102,7 @@ async def test_names_written_by_older_versions_are_cleared(hass, xcc_setup):
     fail_if_any(kept, "stale names left in the registry")
     # Older versions never touched switch, number and select names.
     assert registry.async_get("select.xcc_fve_usemode").name == "Mine"
-    assert entry.minor_version == 2
+    assert entry.minor_version == XCCConfigFlow.MINOR_VERSION
 
 
 # --- F. Sensor state classes ------------------------------------------------
@@ -153,3 +154,71 @@ async def test_text_sensors_have_no_state_class(hass, xcc_setup):
         if not numeric or any(kind in register for kind in NON_NUMERIC_REGISTERS):
             wrong.append(f"{state.entity_id} = {state.state} ({register})")
     fail_if_any(wrong, "non-numeric sensors with a state_class")
+
+
+# --- G. Switches the controller's pages do not describe ----------------------
+
+
+def _undocumented(hass, entry, coordinator):
+    from custom_components.xcc.entity_helpers import is_undocumented_switch
+
+    return [
+        e
+        for e in registry_entries(hass, entry, "switch")
+        if is_undocumented_switch(coordinator.entities.get(xcc_id(e)))
+    ]
+
+
+async def test_undocumented_switches_are_created_disabled(hass, xcc_setup):
+    entry, coordinator, _ = await xcc_setup()
+    switches = registry_entries(hass, entry, "switch")
+    undocumented = _undocumented(hass, entry, coordinator)
+
+    assert 0 < len(undocumented) < len(switches)
+    names = {e.entity_id for e in undocumented}
+    assert {
+        "switch.xcc_variantahdoprobiv",
+        "switch.xcc_web_mzo_viditelnost0",
+        "switch.xcc_vzc1",
+        "switch.xcc_szapnuto",
+    } <= names
+    for e in switches:
+        expected = (
+            er.RegistryEntryDisabler.INTEGRATION if e.entity_id in names else None
+        )
+        assert e.disabled_by is expected, e.entity_id
+    # Described by the controller or pinned in HIDDEN_SWITCHES: stay enabled.
+    for entity_id in (
+        "switch.xcc_to_povoleni",
+        "switch.xcc_to_config_chlazeni",
+        "switch.xcc_fve_config_meniceconfig_readonly",
+    ):
+        assert hass.states.get(entity_id) is not None, entity_id
+
+
+async def test_upgrade_disables_undocumented_switches_once(hass, xcc_setup):
+    entry, coordinator, _ = await xcc_setup()
+    registry = er.async_get(hass)
+    undocumented = [e.entity_id for e in _undocumented(hass, entry, coordinator)]
+    # Start over as an install made by 1.16: all of them enabled, entry at 1.2.
+    await hass.config_entries.async_unload(entry.entry_id)
+    for entity_id in undocumented:
+        registry.async_update_entity(entity_id, disabled_by=None)
+    hass.config_entries.async_update_entry(entry, minor_version=2)
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert entry.minor_version == XCCConfigFlow.MINOR_VERSION
+    still_on = [e for e in undocumented if registry.async_get(e).disabled_by is None]
+    fail_if_any(still_on, "undocumented switches left enabled by the upgrade")
+    assert registry.async_get("switch.xcc_to_povoleni").disabled_by is None
+
+    # Enabled again by the user: a later start leaves it alone.
+    chosen = undocumented[0]
+    await hass.config_entries.async_unload(entry.entry_id)
+    registry.async_update_entity(chosen, disabled_by=None)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert registry.async_get(chosen).disabled_by is None
+    assert hass.states.get(chosen) is not None
