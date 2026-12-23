@@ -490,14 +490,6 @@ class XCCEntity(CoordinatorEntity[XCCDataUpdateCoordinator]):
         """Get state class for the entity."""
         return self._attributes.get("state_class")
 
-    async def async_set_xcc_value(self, value: Any) -> bool:
-        """Set value on XCC controller."""
-        success = await self.coordinator.async_set_value(self.entity_id_suffix, value)
-        if success:
-            # Request immediate update
-            await self.coordinator.async_request_refresh()
-        return success
-
 
 
 @callback

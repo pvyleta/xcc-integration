@@ -297,7 +297,6 @@ def lookup_with_normalized_fallback(
 # pages may carry descriptor-backed props must appear in this tuple.
 # Keep in sync with ``XCCDataUpdateCoordinator._init_device_info``.
 _DEVICE_PRIORITY: tuple[str, ...] = (
-    "SYSCONFIG",
     "SPOT",
     "FVEINV",
     "FVE",
@@ -377,8 +376,6 @@ def _normalize_page_to_device(page: str, prop: str) -> str:
         # this NAST2.XML/NAST3.XML would normalize to "NAST2"/"NAST3" (absent
         # from _DEVICE_PRIORITY) and their entities would be silently dropped.
         return "NAST"
-    if page_upper == "MAIN.XML" or prop.startswith("SYSCONFIG-"):
-        return "SYSCONFIG"
     if page_upper == "STATUS.XML":
         # STATUS.XML has no descriptor; its fields belong to the same logical
         # device as STAVJED1.XML (heat-pump unit status).
@@ -413,8 +410,7 @@ def process_entities(
     Parameters
     ----------
     raw_entities:
-        List produced by ``xcc_client.parse_xml_entities`` (plus optional
-        SYSCONFIG entities from ``XCCClient.parse_main_xml_config_entities``).
+        List produced by ``xcc_client.parse_xml_entities``.
     entity_configs:
         Descriptor/override table keyed by XCC property name
         (``XCCDescriptorParser.parse_descriptor_files`` output, optionally
@@ -456,8 +452,7 @@ def process_entities(
         if name_key is not None and prop.upper() == f"{name_key}-PAGENAME":
             page_names[name_key] = entity.get("state") or ""
         is_nast_entity = page.upper().startswith("NAST")
-        is_sysconfig_entity = prop.startswith("SYSCONFIG-")
-        if has_descriptor or is_nast_entity or is_sysconfig_entity:
+        if has_descriptor or is_nast_entity:
             entities_with_descriptors.append(entity)
         else:
             entities_without_descriptors.append(entity)

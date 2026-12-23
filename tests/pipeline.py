@@ -19,8 +19,7 @@ SKIP_DESCRIPTORS = {"main.xml", "main_mzo_capture.xml", "diag.xml"}
 SKIP_DATA = {"LOGIN.XML", "DIAG1.XML", "SPOT1.XML"}
 
 
-def build_pipeline():
-    """Return ``(configs, processed, pages)``; ``pages`` maps data page to XML."""
+def _build():
     descriptors = {
         path.name: read_sample_xml(path)
         for path in sorted(SAMPLE_DIR.glob("*.xml"))
@@ -42,5 +41,15 @@ def build_pipeline():
     raw = []
     for name, xml in pages.items():
         raw.extend(parse_xml_entities(xml, name))
-    processed, _ = process_entities(raw, configs, "english")
-    return configs, processed, pages
+    processed, entity_map = process_entities(raw, configs, "english")
+    return configs, processed, pages, entity_map
+
+
+def build_pipeline():
+    """Return ``(configs, processed, pages)``; ``pages`` maps data page to XML."""
+    return _build()[:3]
+
+
+def build_entity_map():
+    """Return what the coordinator keeps as ``coordinator.entities``."""
+    return _build()[3]

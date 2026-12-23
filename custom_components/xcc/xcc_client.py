@@ -6,6 +6,7 @@ Reusable authentication and data fetching for CLI, pyscript, and HA integration.
 import asyncio
 import hashlib
 import json
+import logging
 import os
 import re
 
@@ -20,6 +21,8 @@ except ImportError:
     from descriptor_parser import XCCDescriptorParser
 
 # Global lock to prevent concurrent authentication attempts to the same IP
+_LOGGER = logging.getLogger(__name__)
+
 _auth_locks = {}
 
 # ---------------------------------------------------------------------------
@@ -216,9 +219,6 @@ class XCCClient:
 
     async def close(self):
         """Close the session and clean up connections."""
-        import logging
-
-        _LOGGER = logging.getLogger(__name__)
 
         if self.session and not self.session.closed:
             _LOGGER.debug("Closing XCC client session for %s", self.ip)
@@ -264,9 +264,6 @@ class XCCClient:
         )
 
         # Test if existing session works, otherwise authenticate
-        import logging
-
-        _LOGGER = logging.getLogger(__name__)
 
         _LOGGER.debug("Checking if existing session is valid")
         if not await self._test_session():
@@ -374,10 +371,6 @@ class XCCClient:
                 ...
             }
         """
-        import logging
-        from lxml import etree
-
-        _LOGGER = logging.getLogger(__name__)
 
         try:
             # Fetch main page
@@ -483,102 +476,6 @@ class XCCClient:
             _LOGGER.error("Failed to discover active pages: %s", e)
             return {}
 
-    def parse_main_xml_config_entities(self, main_xml_content: str) -> list[dict]:
-        """Parse system configuration entities from main.xml.
-
-        Extracts INPUTV (feature visibility switches), INPUTD (device flags),
-        and INPUTMZ (mixed-zone flags) as settable entities.
-
-        Args:
-            main_xml_content: Raw XML content of main.xml
-
-        Returns:
-            List of entity dictionaries with the same structure as parse_xml_entities()
-        """
-        entities = []
-
-        try:
-            from lxml import etree
-            parser = etree.XMLParser(recover=True)
-            root = etree.fromstring(main_xml_content.encode("utf-8", errors="replace"), parser)
-
-            # Parse per-feature INPUTV (visibility switches) inside <F> elements
-            for f_elem in root.xpath(".//F[@N and @U]"):
-                page_id = f_elem.get("N", "")
-                page_url = f_elem.get("U", "")
-
-                # Get page name from INPUTN for friendly naming
-                name_elems = f_elem.xpath(".//INPUTN[@VALUE]")
-                page_name = name_elems[0].get("VALUE") if name_elems else f"Page {page_id}"
-
-                # INPUTV: feature visibility switch
-                for v_elem in f_elem.xpath(".//INPUTV[@NAME and @VALUE]"):
-                    name_attr = v_elem.get("NAME", "")
-                    value = v_elem.get("VALUE", "0")
-                    prop = f"SYSCONFIG-PAGE{page_id}-VISIBLE"
-
-                    entities.append({
-                        "entity_type": "switch",
-                        "state": value,
-                        "attributes": {
-                            "field_name": prop,
-                            "value": value,
-                            "page": "main.xml",
-                            "internal_name": name_attr,
-                            "data_type": "boolean",
-                            "friendly_name": f"{page_name} Visible",
-                            "page_url": page_url,
-                        },
-                    })
-
-            # Parse top-level INPUTD (device flags)
-            for d_elem in root.xpath(".//INPUTD[@NAME and @VALUE]"):
-                name_attr = d_elem.get("NAME", "")
-                value = d_elem.get("VALUE", "0")
-                # Derive prop from NAME: __R38552.4_BOOL_i → SYSCONFIG-DEVICE-FLAG-38552-4
-                prop = f"SYSCONFIG-DEVICE-FLAG"
-
-                entities.append({
-                    "entity_type": "switch",
-                    "state": value,
-                    "attributes": {
-                        "field_name": prop,
-                        "value": value,
-                        "page": "main.xml",
-                        "internal_name": name_attr,
-                        "data_type": "boolean",
-                        "friendly_name": "Device Flag",
-                    },
-                })
-
-            # Parse top-level INPUTMZ (mixed-zone flag)
-            for mz_elem in root.xpath(".//INPUTMZ[@NAME and @VALUE]"):
-                name_attr = mz_elem.get("NAME", "")
-                value = mz_elem.get("VALUE", "0")
-                prop = "SYSCONFIG-MIXED-ZONE"
-
-                entities.append({
-                    "entity_type": "switch",
-                    "state": value,
-                    "attributes": {
-                        "field_name": prop,
-                        "value": value,
-                        "page": "main.xml",
-                        "internal_name": name_attr,
-                        "data_type": "boolean",
-                        "friendly_name": "Mixed Zone Enabled",
-                    },
-                })
-
-            _LOGGER.debug(
-                "Parsed %d system config entities from main.xml", len(entities)
-            )
-
-        except Exception as e:
-            _LOGGER.error("Failed to parse main.xml config entities: %s", e)
-
-        return entities
-
     def _determine_page_type(self, page_url: str) -> str:
         """Determine the type of page based on its URL.
 
@@ -639,10 +536,6 @@ class XCCClient:
                 ...
             }
         """
-        import logging
-        import re
-
-        _LOGGER = logging.getLogger(__name__)
 
         data_pages_map = {}
 
@@ -715,9 +608,6 @@ class XCCClient:
         Returns:
             Tuple of (descriptor_pages, data_pages) lists
         """
-        import logging
-
-        _LOGGER = logging.getLogger(__name__)
 
         try:
             # Step 1: Discover active pages from main.xml
@@ -821,9 +711,6 @@ class XCCClient:
 
     async def _test_session(self) -> bool:
         """Test if current session is valid."""
-        import logging
-
-        _LOGGER = logging.getLogger(__name__)
 
         try:
             _LOGGER.debug("Testing session validity for %s", self.ip)
@@ -850,9 +737,6 @@ class XCCClient:
     async def _authenticate(self):
         """Perform authentication and save session with retry logic."""
         import asyncio
-        import logging
-
-        _LOGGER = logging.getLogger(__name__)
 
         _LOGGER.debug(
             "Starting authentication for %s with username %s", self.ip, self.username
@@ -990,10 +874,6 @@ class XCCClient:
     async def fetch_page(self, page: str) -> str:
         """Fetch XML page content with proper encoding detection and session validation."""
         import asyncio
-        import logging
-        import re
-
-        _LOGGER = logging.getLogger(__name__)
 
         try:
             async with self.session.get(f"http://{self.ip}/{page}") as resp:
@@ -1083,9 +963,6 @@ class XCCClient:
         fetched are kept: one slow page must not discard the whole poll.
         """
         import asyncio
-        import logging
-
-        _LOGGER = logging.getLogger(__name__)
 
         loop = asyncio.get_running_loop()
         deadline = None if total_timeout is None else loop.time() + total_timeout
@@ -1125,157 +1002,54 @@ class XCCClient:
                 results[page] = f"Error: {e}"
         return results
 
-    def _extract_name_mapping_from_xml(self, xml_content: str) -> dict[str, str]:
-        """Extract the mapping of property names to internal NAME attributes from XML."""
-        import re
+    async def write_register(self, page: str, register: str, value: str) -> bool:
+        """POST ``{register: value}`` to the data page that publishes it.
 
-        name_mapping = {}
-
-        # Find all INPUT elements with P and NAME attributes (flexible attribute order)
-        # Use more flexible regex that handles any attribute order
-        input_pattern = r'<INPUT\s+([^>]+)>'
-        input_matches = re.findall(input_pattern, xml_content)
-
-        for attributes in input_matches:
-            # Extract P and NAME attributes from the attribute string
-            p_match = re.search(r'P="([^"]+)"', attributes)
-            name_match = re.search(r'NAME="([^"]+)"', attributes)
-
-            if p_match and name_match:
-                prop = p_match.group(1)
-                internal_name = name_match.group(1)
-                name_mapping[prop] = internal_name
-
-        return name_mapping
-
-
-
-    async def set_value(
-        self,
-        prop: str,
-        value: str,
-        internal_name: str | None = None,
-        page: str | None = None,
-    ) -> bool:
-        """POST ``{register NAME: value}`` to the data page that owns ``prop``.
-
-        Args:
-            prop: Property name (e.g., "TUVMINIMALNI", "OKRUH1-KONSTANTA")
-            value: Value to set (e.g., "45", "1")
-            internal_name: Register NAME the value was read with (e.g.
-                "__R44907.0_BOOL_i"). Without it the page is fetched to look
-                the NAME up.
-            page: Data page the value was read from. Without it the page is
-                guessed from keywords in the prop name, which only knows a
-                handful of pages; callers that have the live poll pass both.
+        ``page`` and ``register`` are what a poll read (``NAME`` of the
+        ``<INPUT>`` on that page). Returns False when the controller did not
+        take the write; never raises.
         """
-        import logging
-
-        _LOGGER = logging.getLogger(__name__)
-
+        url = f"http://{self.ip}/{page}"
         try:
-            _LOGGER.debug("🔧 Setting XCC property %s to value %s", prop, value)
-
-            prop_upper = prop.upper()
-            page_to_fetch = page or None
-
-            # Circuit-namespaced props (OKRUH<n>-*) resolve to that circuit's
-            # own data page; the page itself carries the prop under its bare
-            # name, so unqualify before the NAME lookup below.
-            lookup_props, prop_circuit = unqualify_circuit_prop(prop)
-            if prop_circuit is not None:
-                page_to_fetch = page_to_fetch or okruh_data_page(prop_circuit)
-            else:
-                # Same for room zones (MZONA<n>-*) and their MZONA1<n>.XML.
-                lookup_props, prop_zone = unqualify_zone_prop(prop)
-                if prop_zone is not None:
-                    page_to_fetch = page_to_fetch or mzona_data_page(prop_zone)
-
-            tuv_keywords = ["TUV", "DHW", "ZASOBNIK", "TEPLOTA", "TALT"]
-            if page_to_fetch is not None:
-                pass
-            elif prop_upper.startswith("SYSCONFIG-"):
-                page_to_fetch = "main.xml"
-            elif any(tuv_word in prop_upper for tuv_word in tuv_keywords):
-                page_to_fetch = "TUV11.XML"
-            elif "SOCCURVE" in prop_upper:
-                # Only the SOCCURVE0..11 monthly setpoints live on FVESOC1.XML.
-                # Other FVE-SOCCONFIG-* props (SOCMODE, MANUALSOC) are inputs on
-                # FVE4.XML, so they must fall through to the generic FVE branch.
-                page_to_fetch = "FVESOC1.XML"
-            elif prop_upper.startswith("FVE-CONFIG-") or prop_upper.startswith("FVESTATS-"):
-                page_to_fetch = "FVEINV10.XML"
-            elif any(fve_word in prop_upper for fve_word in ["FVE", "SOLAR", "PV"]):
-                page_to_fetch = "FVE4.XML"
-            elif any(okruh_word in prop_upper for okruh_word in ["OKRUH", "CIRCUIT", "TO-"]):
-                page_to_fetch = "OKRUH10.XML"
-            elif any(biv_word in prop_upper for biv_word in ["BIV", "BIVALENCE"]):
-                page_to_fetch = "BIV1.XML"
-            else:
-                page_to_fetch = "STAVJED1.XML"
-
-            _LOGGER.debug("🎯 Using page %s for property %s", page_to_fetch, prop)
-
-            # If internal_name not provided, fetch page and look it up
-            if not internal_name:
-                page_content = await self.fetch_page(page_to_fetch)
-                name_mapping = self._extract_name_mapping_from_xml(page_content)
-                internal_name = next(
-                    (name_mapping[p] for p in lookup_props if p in name_mapping), None
-                )
-
-            if not internal_name:
-                _LOGGER.error("❌ Could not find internal NAME for property %s in %s", prop, page_to_fetch)
-                return False
-
-            # Use the same simple approach as TUVMINIMALNI and other working entities
-            # POST the internal NAME to the data page with form-encoded data
-            url = f"http://{self.ip}/{page_to_fetch}"
-            data = {internal_name: value}
-
-            _LOGGER.debug("🔄 Setting %s=%s via POST to %s", internal_name, value, page_to_fetch)
-
             # An expired session answers a write with HTTP 200 and the login
             # page, so the status alone does not prove the write was accepted.
             for attempt in range(2):
-                async with self.session.post(url, data=data) as resp:
+                async with self.session.post(url, data={register: value}) as resp:
                     status = resp.status
                     body = (await resp.read()).decode("utf-8", errors="replace")
-                _LOGGER.debug("📡 POST response: status=%d", status)
 
                 if status != 200:
-                    _LOGGER.error("❌ POST failed with status %d", status)
+                    _LOGGER.error(
+                        "Write of %s on %s failed with HTTP %d", register, page, status
+                    )
                     return False
                 if not self._is_login_page(body):
-                    _LOGGER.debug("✅ Successfully set XCC property %s to %s", prop, value)
+                    _LOGGER.debug("Wrote %s=%s on %s", register, value, page)
                     return True
                 if attempt == 0:
                     _LOGGER.warning(
-                        "Received LOGIN page writing %s - session has expired, re-authenticating",
-                        prop,
+                        "Received LOGIN page writing %s on %s - session has expired, "
+                        "re-authenticating",
+                        register,
+                        page,
                     )
                     await self._recover_session()
 
-            _LOGGER.error("❌ Still receiving LOGIN page writing %s after re-authentication", prop)
+            _LOGGER.error(
+                "Still receiving LOGIN page writing %s on %s after re-authentication",
+                register,
+                page,
+            )
             return False
-
         except Exception as err:
-            _LOGGER.error("❌ Error setting XCC property %s to %s: %s", prop, value, err)
+            _LOGGER.error("Error writing %s=%s on %s: %s", register, value, page, err)
             return False
-
-    async def close(self):
-        """Close the session."""
-        if self.session:
-            await self.session.close()
 
 
 def parse_xml_entities(
     xml_content: str, page_name: str, entity_prefix: str = "xcc"
 ) -> list[dict]:
     """Parse XML content into entity data."""
-    import logging
-
-    _LOGGER = logging.getLogger(__name__)
 
     entities = []
 

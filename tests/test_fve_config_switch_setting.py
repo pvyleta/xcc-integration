@@ -8,41 +8,6 @@ from unittest.mock import AsyncMock, MagicMock
 from custom_components.xcc.xcc_client import XCCClient
 
 
-def test_fve_config_page_selection():
-    """Test that FVE-CONFIG entities are correctly mapped to fveinv.xml page."""
-    
-    # Test the page selection logic for FVE-CONFIG entities
-    test_cases = [
-        ("FVE-CONFIG-MENICECONFIG-READONLY", "FVEINV10.XML"),
-        ("FVE-CONFIG-MENICECONFIG-KOMUNIKOVAT", "FVEINV10.XML"),
-        ("FVESTATS-DEMANDCHRGCURR", "FVEINV10.XML"),
-        ("FVESTATS-MENIC-BATTERY-SOC", "FVEINV10.XML"),
-        ("FVE-SOMETHING-ELSE", "FVE4.XML"),  # Regular FVE entities should still go to FVE4.XML
-        ("TUV-TEPLOTA", "TUV11.XML"),
-        ("OKRUH-CIRCUIT", "OKRUH10.XML"),
-    ]
-    
-    for prop, expected_page in test_cases:
-        prop_upper = prop.upper()
-        
-        # Simulate the page selection logic from XCCClient.set_value
-        if prop_upper.startswith("FVE-CONFIG-") or prop_upper.startswith("FVESTATS-"):
-            page_to_fetch = "FVEINV10.XML"
-        elif any(tuv_word in prop_upper for tuv_word in ["TUV", "DHW", "ZASOBNIK", "TEPLOTA", "TALT"]):
-            page_to_fetch = "TUV11.XML"
-        elif any(fve_word in prop_upper for fve_word in ["FVE", "SOLAR", "PV"]):
-            page_to_fetch = "FVE4.XML"
-        elif any(okruh_word in prop_upper for okruh_word in ["OKRUH", "CIRCUIT"]):
-            page_to_fetch = "OKRUH10.XML"
-        else:
-            page_to_fetch = "STAVJED1.XML"
-        
-        assert page_to_fetch == expected_page, f"Property {prop} should map to {expected_page}, got {page_to_fetch}"
-        print(f"✅ {prop} -> {page_to_fetch}")
-    
-    print("✅ All page selection tests passed")
-
-
 @pytest.mark.asyncio
 async def test_xcc_client_error_detection():
     """Test enhanced error detection in XCC client responses."""
@@ -169,67 +134,3 @@ def test_switch_value_conversion():
         print(f"✅ {input_value} -> {output}")
     
     print("✅ All switch value conversion tests passed")
-
-
-@pytest.mark.asyncio
-async def test_fve_config_internal_name_mapping():
-    """Test that FVE-CONFIG entities get correct internal NAME mapping."""
-
-    from custom_components.xcc.xcc_client import XCCClient
-
-    # Mock XCC client
-    client = XCCClient("192.168.1.100", "xcc", "xcc")
-
-    # Test using the actual corrected sample data
-    try:
-        with open("tests/sample_data/FVEINV10.XML", "r", encoding="utf-8") as f:
-            fveinv_content = f.read()
-    except UnicodeDecodeError:
-        # Fallback to windows-1250 if UTF-8 fails
-        with open("tests/sample_data/FVEINV10.XML", "r", encoding="windows-1250", errors="ignore") as f:
-            fveinv_content = f.read()
-
-    # Test XML parsing with real data
-    name_mapping = client._extract_name_mapping_from_xml(fveinv_content)
-
-    assert "FVE-CONFIG-MENICECONFIG-READONLY" in name_mapping
-    assert name_mapping["FVE-CONFIG-MENICECONFIG-READONLY"] == "__R69297.1_BOOL_i"
-    assert "FVE-CONFIG-MENICECONFIG-KOMUNIKOVAT" in name_mapping
-    assert name_mapping["FVE-CONFIG-MENICECONFIG-KOMUNIKOVAT"] == "__R69297.0_BOOL_i"
-
-    print("✅ FVE-CONFIG internal NAME mapping test passed")
-    print(f"   - READONLY: {name_mapping['FVE-CONFIG-MENICECONFIG-READONLY']}")
-    print(f"   - KOMUNIKOVAT: {name_mapping['FVE-CONFIG-MENICECONFIG-KOMUNIKOVAT']}")
-
-    # Also test that we can find TUVMINIMALNI in TUV data for comparison
-    try:
-        with open("tests/sample_data/TUV11.XML", "r", encoding="utf-8") as f:
-            tuv_content = f.read()
-    except UnicodeDecodeError:
-        with open("tests/sample_data/TUV11.XML", "r", encoding="windows-1250", errors="ignore") as f:
-            tuv_content = f.read()
-
-    tuv_mapping = client._extract_name_mapping_from_xml(tuv_content)
-    if "TUVMINIMALNI" in tuv_mapping:
-        print(f"   - TUVMINIMALNI (for comparison): {tuv_mapping['TUVMINIMALNI']}")
-    else:
-        print("   - TUVMINIMALNI not found in TUV11.XML")
-
-
-if __name__ == "__main__":
-    import asyncio
-
-    def run_sync_tests():
-        test_fve_config_page_selection()
-        test_switch_value_conversion()
-        print("\n🎉 All synchronous tests passed!")
-
-    async def run_async_tests():
-        await test_xcc_client_error_detection()
-        await test_fve_config_switch_entity_creation()
-        await test_fve_config_internal_name_mapping()
-        print("\n🎉 All asynchronous tests passed!")
-
-    run_sync_tests()
-    asyncio.run(run_async_tests())
-    print("\n🎉 All FVE-CONFIG switch setting tests passed!")
