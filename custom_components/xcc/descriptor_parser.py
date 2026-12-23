@@ -567,6 +567,10 @@ class XCCDescriptorParser:
                 {
                     "entity_type": "button",
                     "data_type": "action",
+                    # What a press writes. Several buttons can share a prop
+                    # (Stop = 0, Run = 1); the last one names the entity, so
+                    # its value is the one kept.
+                    "value": element.get("value"),
                 },
             )
 
