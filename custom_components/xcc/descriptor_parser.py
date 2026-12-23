@@ -535,6 +535,7 @@ class XCCDescriptorParser:
                         "max": self._get_float_attr(element, "max"),
                         "step": self._get_float_attr(element, "step"),
                         "digits": self._get_int_attr(element, "digits", 1),
+                        "multi": self._get_int_attr(element, "multi", 0),
                         "unit": unit,
                         "unit_en": unit,
                         "device_class": device_class,
@@ -545,6 +546,7 @@ class XCCDescriptorParser:
                     {
                         "entity_type": "sensor",
                         "data_type": "real",
+                        "multi": self._get_int_attr(element, "multi", 0),
                         "unit": unit,
                         "unit_en": unit,
                         "device_class": device_class,

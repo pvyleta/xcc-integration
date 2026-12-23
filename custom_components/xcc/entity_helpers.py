@@ -170,6 +170,17 @@ def number_step(configured_step: float | None, internal_name: str | None) -> flo
     return 10 ** -int(match.group(1)) if match else 1.0
 
 
+def register_scale(config: dict[str, Any] | None) -> float:
+    """Register units per displayed unit, from the descriptor's ``multi``.
+
+    ``<number multi="3" unit="kW">`` over a register holding ``2500.0`` is
+    2.5 kW on the controller's own page: the register is in W. A value is
+    divided by this on the way in and multiplied on the way out.
+    """
+    multi = (config or {}).get("multi") or 0
+    return float(10 ** multi) if isinstance(multi, int) and multi > 0 else 1.0
+
+
 _NUMERIC_REGISTER_RE = re.compile(r"_(?:L?REAL|U?[SD]?INT)_")
 _TEXT_DATA_TYPES = frozenset({"time", "date", "datetime", "string", "bool"})
 

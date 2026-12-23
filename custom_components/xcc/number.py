@@ -17,7 +17,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import XCCDataUpdateCoordinator
-from .entity_helpers import number_step
+from .entity_helpers import number_step, register_scale
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -140,10 +140,15 @@ class XCCNumber(CoordinatorEntity[XCCDataUpdateCoordinator], NumberEntity):
         self._attr_native_min_value = min_val if min_val is not None else -sys.float_info.max
         self._attr_native_max_value = max_val if max_val is not None else sys.float_info.max
         explicit_step = self._entity_config.get("step")
-        self._attr_native_step = number_step(
-            explicit_step,
-            (entity_data.get("attributes") or {}).get("internal_name"),
-        )
+        self._scale = register_scale(self._entity_config)
+        if self._scale != 1 and explicit_step is None:
+            # Scaled values step by the digits the controller shows.
+            self._attr_native_step = 10 ** -(self._entity_config.get("digits") or 0)
+        else:
+            self._attr_native_step = number_step(
+                explicit_step,
+                (entity_data.get("attributes") or {}).get("internal_name"),
+            )
 
         # Log when using unlimited range for debugging
         if min_val is None or max_val is None:
@@ -189,7 +194,7 @@ class XCCNumber(CoordinatorEntity[XCCDataUpdateCoordinator], NumberEntity):
         if entity_data:
             state = entity_data.get("state", "")
             try:
-                value = float(state)
+                value = float(state) / self._scale
                 # Log value updates occasionally to verify regular updates
                 import random
 
@@ -217,7 +222,7 @@ class XCCNumber(CoordinatorEntity[XCCDataUpdateCoordinator], NumberEntity):
                 if entity.get("entity_id") == entity_id:
                     state = entity.get("state", "")
                     try:
-                        value = float(state)
+                        value = float(state) / self._scale
                         _LOGGER.debug(
                             "📊 FALLBACK: Found number value %s = %s in entities list",
                             entity_id,
@@ -238,8 +243,8 @@ class XCCNumber(CoordinatorEntity[XCCDataUpdateCoordinator], NumberEntity):
                 _LOGGER.error("❌ Cannot set number %s: value is None", self.name)
                 raise HomeAssistantError("A numeric value is required")
 
-            # Convert float to string for XCC
-            str_value = str(value)
+            # The register holds the value in its own unit (W behind a kW field).
+            str_value = str(value * self._scale)
 
             _LOGGER.debug(
                 "🔢 Setting number %s (%s) to %s", self.name, self._prop, str_value
