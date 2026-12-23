@@ -358,6 +358,7 @@ class TestCircuitWriteRouting:
         client = XCCClient("192.168.1.100", "xcc", "xcc")
         client.fetch_page = AsyncMock(side_effect=lambda page: read_sample_xml(SAMPLE_DIR / page))
         response = MagicMock(status=200)
+        response.read = AsyncMock(return_value=b"")
         cm = MagicMock()
         cm.__aenter__ = AsyncMock(return_value=response)
         cm.__aexit__ = AsyncMock(return_value=False)
