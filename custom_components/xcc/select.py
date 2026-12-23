@@ -13,6 +13,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import XCCDataUpdateCoordinator
+from .entity_helpers import select_option_labels
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -91,17 +92,11 @@ class XCCSelect(CoordinatorEntity[XCCDataUpdateCoordinator], SelectEntity):
             self._attr_options = []
             self._option_to_value = {}
 
-            for opt in options:
-                # Get localized option text using coordinator's language preference
-                if coordinator.language == "en":
-                    # English preference: text_en -> text -> value
-                    option_text = opt.get('text_en', opt.get('text', opt.get('value', '')))
-                else:
-                    # Czech preference: text -> text_en -> value
-                    option_text = opt.get('text', opt.get('text_en', opt.get('value', '')))
-
+            for option_text, value in select_option_labels(
+                options, coordinator.language
+            ):
                 self._attr_options.append(option_text)
-                self._option_to_value[option_text] = opt.get('value', '')
+                self._option_to_value[option_text] = value
 
             self._value_to_option = {v: k for k, v in self._option_to_value.items()}
 

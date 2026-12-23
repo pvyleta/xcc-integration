@@ -29,6 +29,7 @@ from .const import (
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_TIMEOUT,
     DESCRIPTOR_OVERRIDES,
+    ENGLISH_NAME_OVERRIDES,
     DOMAIN,
     LANGUAGE_ENGLISH,
     XCC_DATA_PAGES,
@@ -822,6 +823,10 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
                     if prop in self.entity_configs:
                         overridden += 1
                     self.entity_configs[prop] = config
+
+                for prop, names in ENGLISH_NAME_OVERRIDES.items():
+                    if prop in self.entity_configs:
+                        self.entity_configs[prop] = {**self.entity_configs[prop], **names}
 
                 _LOGGER.info(
                     "Loaded %d entity configurations from %d descriptor files "

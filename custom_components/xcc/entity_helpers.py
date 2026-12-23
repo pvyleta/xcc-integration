@@ -130,6 +130,30 @@ def qualify_circuit_name(name: str, prop: str, page_name: str | None = None) -> 
     return f"{circuit_label(circuit, page_name)} {name}"
 
 
+def select_option_labels(
+    options: list[dict[str, Any]], language: str
+) -> list[tuple[str, str]]:
+    """``(label, controller value)`` per select option, in ``language``.
+
+    English prefers ``text_en``, Czech ``text``; each falls back to the other
+    and then to the raw value.
+    """
+    first, second = ("text_en", "text") if language == "english" else ("text", "text_en")
+    labels = [
+        (
+            opt.get(first) or opt.get(second) or opt.get("value", ""),
+            opt.get("value", ""),
+        )
+        for opt in options
+    ]
+    # HA needs distinct options; two values sharing a label get the value added.
+    texts = [label for label, _ in labels]
+    return [
+        (f"{label} ({value})" if texts.count(label) > 1 else label, value)
+        for label, value in labels
+    ]
+
+
 _REAL_DECIMALS_RE = re.compile(r"_REAL_\.(\d)f$")
 
 
