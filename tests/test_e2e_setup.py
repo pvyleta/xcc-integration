@@ -51,6 +51,8 @@ async def test_setup_creates_working_entities_on_every_platform(hass, xcc_setup)
 
     broken = []
     for e in entries:
+        if e.disabled_by is not None:
+            continue  # undocumented switches, see test_e2e_entity_registry.py
         state = hass.states.get(e.entity_id)
         # No state at all: Home Assistant rejected the entity while adding it.
         if state is None or state.state == "unavailable":

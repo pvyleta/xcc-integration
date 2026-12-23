@@ -170,6 +170,25 @@ def number_step(configured_step: float | None, internal_name: str | None) -> flo
     return 10 ** -int(match.group(1)) if match else 1.0
 
 
+def is_undocumented_switch(meta: dict[str, Any] | None) -> bool:
+    """True for a switch the controller's own pages do not offer as a setting.
+
+    A ``_BOOL_i`` register without a descriptor becomes a writable switch
+    (installer variants ``VARIANTA*``, page visibility ``WEB-MZO-VIDITELNOST*``,
+    status bits such as ``SZAPNUTO``). Nothing says what writing it does, so
+    such a switch exists but is disabled until the user enables it. An entry in
+    ``DESCRIPTOR_OVERRIDES`` (``HIDDEN_SWITCHES``) is a descriptor.
+    """
+    if not meta or meta.get("type") != "switch":
+        return False
+    descriptor = meta.get("descriptor_config") or {}
+    return (
+        not descriptor
+        or descriptor.get("source") == "NAST"
+        or meta.get("device") == "XCC_HIDDEN_SETTINGS"
+    )
+
+
 def register_scale(config: dict[str, Any] | None) -> float:
     """Register units per displayed unit, from the descriptor's ``multi``.
 

@@ -14,6 +14,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import XCCDataUpdateCoordinator
+from .entity_helpers import is_undocumented_switch
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -85,6 +86,9 @@ class XCCSwitch(CoordinatorEntity[XCCDataUpdateCoordinator], SwitchEntity):
 
         self._attr_unique_id = f"{coordinator.ip_address}_{base_entity_id}"
         self.entity_id = f"switch.{base_entity_id}"
+        self._attr_entity_registry_enabled_default = not is_undocumented_switch(
+            coordinator.entities.get(base_entity_id)
+        )
 
         # Set friendly name using coordinator's language-aware method
         friendly_name = coordinator._get_friendly_name(self._entity_config, self._prop)

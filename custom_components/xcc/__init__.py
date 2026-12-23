@@ -20,6 +20,7 @@ from .const import (
 )
 from .coordinator import XCCDataUpdateCoordinator
 from .entity import async_regenerate_entity_ids
+from .entity_helpers import is_undocumented_switch
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -141,6 +142,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 options={**entry.options, CONF_REGENERATE_ENTITY_IDS: False},
             )
 
+    if entry.minor_version < 3:
+        # Before the update listener exists, so the version bump does not
+        # reload the entry that is still being set up.
+        _disable_undocumented_switches(hass, entry, coordinator)
+        hass.config_entries.async_update_entry(entry, minor_version=3)
+
     # Register an update listener so that later changes to the options
     # (e.g. the user toggling the regenerate flag again) trigger a reload.
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
@@ -178,7 +185,40 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _LOGGER.info("Cleared %d registry names written by older versions", cleared)
         hass.config_entries.async_update_entry(entry, minor_version=2)
 
+    # Minor version 3 is reached in async_setup_entry, after the first poll.
     return True
+
+
+def _disable_undocumented_switches(
+    hass: HomeAssistant, entry: ConfigEntry, coordinator: XCCDataUpdateCoordinator
+) -> None:
+    """Disable, once, the switches older versions registered without a descriptor.
+
+    New ones are created disabled (``XCCSwitch``); this covers the ones already
+    in the registry. Until 2.0.0 most of them could not write at all, now each
+    writes its register, and nothing says what those registers do. The user
+    can enable any of them again.
+    """
+    from homeassistant.helpers import entity_registry as er
+
+    prefix = f"{coordinator.ip_address}_"
+    registry = er.async_get(hass)
+    disabled = 0
+    for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if entity.domain != Platform.SWITCH or entity.disabled_by is not None:
+            continue
+        meta = coordinator.entities.get(entity.unique_id.removeprefix(prefix))
+        if is_undocumented_switch(meta):
+            registry.async_update_entity(
+                entity.entity_id, disabled_by=er.RegistryEntryDisabler.INTEGRATION
+            )
+            disabled += 1
+    if disabled:
+        _LOGGER.info(
+            "Disabled %d switches the controller's pages do not describe; "
+            "enable the ones you use under the device's entities",
+            disabled,
+        )
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:

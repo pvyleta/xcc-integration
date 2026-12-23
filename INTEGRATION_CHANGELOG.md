@@ -49,6 +49,17 @@ heat pump settings (`NAST`), the unit status page and parts of other pages:
 now go to the register and page the value was read from; nothing is guessed.
 A switch or number that used to do nothing now changes the controller.
 
+#### **Switches the controller does not describe are disabled**
+The integration turns every on/off register into a switch, including those
+the controller's own pages never offer as a setting: installer variants
+(`VARIANTA*`), page visibility flags (`WEB-MZO-VIDITELNOST*`, `WSVIDIT*`,
+`VZC*`), status bits (`SZAPNUTO`). Most of them could not write until this
+release; now they would, and nothing says what each one does. They are created
+disabled, and on upgrade the ones already registered are disabled once (148 of
+238 switches on the sample controller). Enable the ones you rely on under the
+device's entities; an enabled one stays enabled. Switches the controller
+describes, and the ones this integration pins by hand, are unaffected.
+
 #### **kW settings over W registers change value by 1000**
 `number.xcc_fve_peakshavingmaxpower`, `number.xcc_fve_chargeatcheapchrgpower`,
 `number.xcc_fve_feedlimitconfig_powerlimit`,
