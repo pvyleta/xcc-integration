@@ -217,48 +217,6 @@ class TestPageDiscoverySimple:
         print(f"✅ Sample data files test passed: {len(expected_files)} files verified")
 
 
-def test_page_discovery_summary():
-    """Summary test that demonstrates the page discovery concept."""
-    print("\n🔧 XCC Page Discovery Feature Summary")
-    print("=" * 50)
-    
-    # Simulate the discovery process
-    print("1. 📋 Main page analysis:")
-    print("   - Fetches main.xml from XCC controller")
-    print("   - Identifies active pages (VALUE='1')")
-    print("   - Extracts page names and types")
-    
-    print("\n2. 🔍 Active page detection:")
-    active_pages = [
-        ('okruh.xml?page=0', 'Radi�tory', 'heating_circuit'),  # Actual encoding
-        ('tuv1.xml', 'Tepl� voda', 'hot_water'),  # Actual encoding
-        ('fve.xml', 'FVE', 'photovoltaics'),
-        ('pocasi.xml', 'Weather forecast', 'weather_forecast'),
-    ]
-    
-    for page_url, name, page_type in active_pages:
-        print(f"   ✅ {page_url} - {name} ({page_type})")
-    
-    print("\n3. 📊 Data page discovery:")
-    data_mappings = [
-        ('fve.xml', 'FVE4.XML'),
-        ('okruh.xml', 'OKRUH10.XML'),
-        ('tuv1.xml', 'TUV11.XML'),
-        ('stavjed.xml', 'STAVJED1.XML'),
-    ]
-    
-    for descriptor, data_page in data_mappings:
-        print(f"   📄 {descriptor} → {data_page}")
-    
-    print("\n4. 🎯 Benefits:")
-    print("   ✅ Dynamic configuration based on XCC setup")
-    print("   ✅ Only loads active systems")
-    print("   ✅ Discovers all available data sources")
-    print("   ✅ Graceful fallback to default pages")
-    
-    print("\n🎉 Page discovery feature ready for production!")
-
-
 if __name__ == "__main__":
     # Allow running the test directly
     pytest.main([__file__, "-v"])

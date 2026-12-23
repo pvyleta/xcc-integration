@@ -70,94 +70,24 @@ def test_enhanced_descriptor_identifies_writable_entities():
 
 def test_coordinator_entity_type_detection():
     """Test that coordinator properly detects entity types from enhanced descriptors."""
-    
-    try:
-        sys.path.insert(0, str(project_root / "custom_components" / "xcc"))
-        from coordinator import XCCDataUpdateCoordinator
-        from descriptor_parser import XCCDescriptorParser
-    except ImportError as e:
-        pytest.skip(f"Cannot import coordinator classes: {e}")
-    
-    # Create mock coordinator with enhanced entity configs
-    coordinator = Mock()
-    
-    # Set up enhanced entity configs
-    entity_configs = {
-        "TEMP-SETPOINT": {
-            "entity_type": "number",
-            "writable": True,
-            "unit": "°C",
-            "min": 10,
-            "max": 30,
-            "friendly_name_en": "Temperature setpoint"
-        },
-        "PUMP-CONTROL": {
-            "entity_type": "switch", 
-            "writable": True,
-            "friendly_name_en": "Pump control"
-        },
-        "CURRENT-TEMP": {
-            "entity_type": "sensor",
-            "writable": False,
-            "unit": "°C",
-            "device_class": "temperature",
-            "friendly_name_en": "Current temperature"
+
+    from custom_components.xcc.coordinator import XCCDataUpdateCoordinator
+
+    coordinator = Mock(
+        entity_configs={
+            "TEMP-SETPOINT": {"entity_type": "number", "writable": True},
+            "PUMP-CONTROL": {"entity_type": "switch", "writable": True},
+            "CURRENT-TEMP": {"entity_type": "sensor", "writable": False},
         }
+    )
+    expected = {
+        "TEMP-SETPOINT": "number",
+        "PUMP-CONTROL": "switch",
+        "CURRENT-TEMP": "sensor",
+        "UNKNOWN-PROP": "sensor",
     }
-    
-    # Create a real coordinator instance to test get_entity_type method
-    real_coordinator = XCCDataUpdateCoordinator(None, "192.168.1.100", "user", "pass")
-    real_coordinator.entity_configs = entity_configs
-    
-    # Test entity type detection
-    assert real_coordinator.get_entity_type("TEMP-SETPOINT") == "number", "Should detect number entity"
-    assert real_coordinator.get_entity_type("PUMP-CONTROL") == "switch", "Should detect switch entity"
-    assert real_coordinator.get_entity_type("CURRENT-TEMP") == "sensor", "Should detect sensor entity"
-    assert real_coordinator.get_entity_type("UNKNOWN-PROP") == "sensor", "Should default to sensor for unknown"
-
-
-def test_entity_data_structure_includes_values():
-    """Test that entity data structure includes proper values for numbers and switches."""
-    
-    # This test verifies the data structure that would be created for entities
-    
-    # Sample entity data that would come from XCC XML parsing
-    sample_entities = [
-        {
-            "entity_id": "xcc_temp_setpoint",
-            "state": "22.5",
-            "attributes": {
-                "field_name": "TEMP-SETPOINT",
-                "unit": "°C"
-            }
-        },
-        {
-            "entity_id": "xcc_pump_control", 
-            "state": "1",
-            "attributes": {
-                "field_name": "PUMP-CONTROL"
-            }
-        },
-        {
-            "entity_id": "xcc_current_temp",
-            "state": "21.0", 
-            "attributes": {
-                "field_name": "CURRENT-TEMP",
-                "unit": "°C"
-            }
-        }
-    ]
-    
-    # Verify entities have proper state values
-    for entity in sample_entities:
-        assert "state" in entity, f"Entity {entity['entity_id']} should have state"
-        assert entity["state"] is not None, f"Entity {entity['entity_id']} state should not be None"
-        assert entity["state"] != "", f"Entity {entity['entity_id']} state should not be empty"
-        
-        # Check that field_name is properly set
-        assert "field_name" in entity["attributes"], f"Entity {entity['entity_id']} should have field_name"
-        field_name = entity["attributes"]["field_name"]
-        assert field_name is not None, f"Entity {entity['entity_id']} field_name should not be None"
+    for prop, entity_type in expected.items():
+        assert XCCDataUpdateCoordinator.get_entity_type(coordinator, prop) == entity_type
 
 
 def test_number_switch_platforms_use_enhanced_detection():

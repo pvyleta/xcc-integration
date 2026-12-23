@@ -6,25 +6,17 @@ import os
 from pathlib import Path
 from unittest.mock import Mock, AsyncMock, MagicMock
 
-# Add the project root to the path
 project_root = Path(__file__).parent.parent
-sys.path.insert(0, str(project_root))
 
 def test_sensor_creation_with_sample_data():
     """Test that sensor creation works with real sample data."""
     
-    # Import the modules we need to test (standalone versions)
-    try:
-        from xcc_client import parse_xml_entities
-        # Import descriptor parser directly to avoid Home Assistant dependencies
-        sys.path.insert(0, str(project_root / "custom_components" / "xcc"))
-        from descriptor_parser import XCCDescriptorParser
-    except ImportError as e:
-        print(f"Cannot import required modules: {e}")
-        return None
-    
+    pytest.importorskip("homeassistant")
+    from custom_components.xcc.descriptor_parser import XCCDescriptorParser
+    from custom_components.xcc.xcc_client import parse_xml_entities
+
     # Load sample data
-    sample_dir = project_root / "sample_data"
+    sample_dir = project_root / "tests" / "sample_data"
     if not sample_dir.exists():
         pytest.skip("Sample data directory not found")
     
