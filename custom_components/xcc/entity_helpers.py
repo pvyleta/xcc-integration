@@ -547,6 +547,13 @@ def process_entities(
 # binary_sensor + a Repairs issue can alert once the gap persists.
 # ---------------------------------------------------------------------------
 
+def configured_scan_interval(
+    data: dict[str, Any], options: dict[str, Any], default: int
+) -> int:
+    """Polling interval in seconds: Configure (options) wins over initial setup."""
+    return options.get("scan_interval", data.get("scan_interval", default))
+
+
 def missing_data_pages(
     expected_pages: "list[str] | set[str]", pages_data: dict[str, Any] | None
 ) -> list[str]:

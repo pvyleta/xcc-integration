@@ -68,6 +68,17 @@ live zone still need confirming by someone who has them.
 
 ### 🐛 Bug Fixes
 
+#### **The scan interval set under Configure is applied**
+The polling interval was read only from the initial setup, so changing it
+under Configure reloaded the integration and changed nothing. Found in
+@kadlecp's fork.
+
+#### **The auxiliary source device is no longer called "Heat Pump"**
+The device holding the bivalent (auxiliary) source entities is now "Auxiliary
+Source" / "Bivalentní zdroj". Entity ids do not change; a device you renamed
+yourself keeps your name. Found in @JiggsNephron's fork, which also
+showed `aiohttp` need not be a requirement: Home Assistant ships it.
+
 #### **Decimal setpoints can be typed in**
 Number entities stepped by 1, so a value such as 21.5 °C could not be entered
 in the UI. The step now follows the register's own precision (0.1 for
