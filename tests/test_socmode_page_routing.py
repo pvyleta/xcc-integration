@@ -41,6 +41,7 @@ def _client_with_mocked_io() -> tuple[XCCClient, AsyncMock, AsyncMock]:
 
     post_response = MagicMock()
     post_response.status = 200
+    post_response.read = AsyncMock(return_value=b"")
     post_cm = MagicMock()
     post_cm.__aenter__ = AsyncMock(return_value=post_response)
     post_cm.__aexit__ = AsyncMock(return_value=False)
