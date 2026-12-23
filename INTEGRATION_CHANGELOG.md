@@ -2,9 +2,55 @@
 
 All notable changes to the XCC Heat Pump Controller Home Assistant integration.
 
-## [1.17.0] - 2026-12-23
+## [2.0.0] - 2026-12-23
+
+### ⚠️ Breaking changes
+
+#### **English installs get English select options**
+With the integration language set to English, select entities still offered
+the Czech option texts (the language check compared against the wrong value).
+They now offer the controller's English texts, so an option's name changes,
+for example `Externím ohřevem` becomes `External source`. Automations and
+scripts that compare a select's state with a Czech text, or pass one to
+`select.select_option`, must be updated: Home Assistant rejects an option that
+is not in the list. The `raw_state` attribute holds the controller's own value
+and does not depend on the language. Installs set to Czech are unaffected.
+Based on PR #3, thanks to @Scoofer4.
+
+#### **A failed write raises an error**
+A write the controller did not confirm (switch, number, select, button) used
+to be logged and otherwise ignored. It now raises a Home Assistant error, so
+the UI shows it and a script or automation stops at that step unless the step
+sets `continue_on_error: true`. Review sequences that write several XCC
+entities in a row. Thanks to @Scoofer4 (PR #8).
+
+#### **Units corrected on about 90 fields**
+Units are now taken from what the controller's page states before any guess
+from titles and names:
+- an explicit empty unit is respected (priorities and interval counts no
+  longer show `h` or `W`);
+- status flags and enumerations no longer borrow the unit of the row they sit
+  in (for example `TUVEXTERNIVYSTUP`, `FVM0-FEEDLIMIT-ENABLED`);
+- table cells read their own column header: the equithermal curve points
+  (`TO-EK*`), the curve shift, floor-drying step temperatures and the PV
+  overheating amount are `°C` instead of `W` or nothing;
+- `TOPNEOKRUHYOUT-POCASIVLIV` (weather influence) no longer shows `h`.
+
+Home Assistant may ask what to do with the statistics of a sensor whose unit
+changed; number entities have none. Prompted by PR #10, thanks to @Scoofer4.
 
 ### ✨ New
+
+#### **Controller faults as one sensor**
+`binary_sensor.xcc_system_fault` turns on while the controller's own "Current
+errors" list has an entry; `active_faults` lists them by code and label, and
+each fault appearing or clearing is logged once. It is read-only, and missing
+or unreadable fault data makes it unavailable rather than "no fault". The list
+includes the controller's maintenance reminders (filter checks). Decoding was
+checked against a capture with no fault active; the bit order of packed fault
+bytes follows the controller's web page and is not yet confirmed by a real
+fault. See [docs/system-faults.md](docs/system-faults.md). Thanks to
+@Scoofer4 (PR #13).
 
 #### **Room zones (MZO) can be controlled per zone**
 Each room zone in use now gets its own entities from its `MZONA1<n>.XML` page

@@ -66,6 +66,7 @@ class XCCDescriptorParser:
             root = ET.fromstring(xml_content)
             # Store root for parent row lookup
             self._current_root = root
+            self._current_parents = {child: parent for parent in root.iter() for child in parent}
         except ET.ParseError as err:
             _LOGGER.error("Failed to parse XML for %s: %s", page_name, err)
             return {}
@@ -220,13 +221,19 @@ class XCCDescriptorParser:
         self, prop: str, row: ET.Element, element: ET.Element,
     ) -> str:
         """Infer unit from context when not explicitly specified."""
+        structural = (
+            self._unit_from_structure(prop, element) if element is not None else None
+        )
+        if structural is not None:
+            return structural
+
         # Check row context first for temperature-related text
         if row is not None:
             row_text = (row.get("text_en", "") or row.get("text", "")).lower()
             # Temperature indicators in row text
             if any(
                 temp_word in row_text
-                for temp_word in ["temperature", "teplota", "temp.", "temp "]
+                for temp_word in ["temperature", "teplota", "temp.", "temp ", "curve shift", "posun křivky"]
             ):
                 return "°C"
             # Power indicators
@@ -267,7 +274,7 @@ class XCCDescriptorParser:
         prop_upper = prop.upper()
         is_date_prop = any(kw in prop_upper for kw in ("DATETIME", "DATUM", "DATE", "TIMESTAMP"))
         if (
-            not prop_upper.startswith("POCASI")
+            "POCASI" not in prop_upper
             and not is_date_prop
             and any(time_word in prop_upper for time_word in ["CAS", "TIME", "HODIN", "HOURS"])
         ):
@@ -297,7 +304,7 @@ class XCCDescriptorParser:
                     return "°C"
                 if any(
                     unit_hint in label_text.lower()
-                    for unit_hint in ["watt", "power", "w"]
+                    for unit_hint in ["watt", "power"]
                 ):
                     return "W"
                 if any(
@@ -305,6 +312,65 @@ class XCCDescriptorParser:
                 ):
                     return "h"
 
+        return ""
+
+    _TEMPERATURE_WORDS = ("temperature", "teplota", "temp.", "temp ", "overheat", "přetopit")
+
+    def _unit_from_structure(self, prop: str, element: ET.Element) -> str | None:
+        """Unit the descriptor's own structure settles, or None to keep guessing.
+
+        Word matching on row titles and prop names is the fallback; what the
+        controller states outright wins over it.
+        """
+        # A prop on the row itself, or a field with options, is a flag or an
+        # enumeration: it borrows the row's title but not the row's quantity.
+        if element.tag == "row" or element.find("option") is not None:
+            return ""
+        # unit="" is the controller saying "no unit" (priorities, counts).
+        # A count of hours is still worth labelling.
+        if element.get("unit") == "" and not element.get("unit_en"):
+            return "h" if any(w in prop.upper() for w in ("HODIN", "HOURS")) else ""
+        header = self._column_header(element)
+        if header and any(word in header.lower() + " " for word in self._TEMPERATURE_WORDS):
+            return "°C"
+        return None
+
+    @staticmethod
+    def _is_table_data_row(row: ET.Element) -> bool:
+        """A table body row: no title (or just its number), cells only."""
+        title = (row.get("text_en") or row.get("text") or "").strip()
+        if title and not title.isdigit():
+            return False
+        return not any(c.tag == "label" and not c.get("prop") for c in row)
+
+    def _column_header(self, element: ET.Element) -> str:
+        """Header label above a table cell, "" when the cell is not in a table.
+
+        Tables are a row of prop-less labels followed by untitled rows of
+        cells; the n-th cell belongs to the n-th label (equithermal curve,
+        floor-drying steps, PV overheating).
+        """
+        parents = getattr(self, "_current_parents", None)
+        if parents is None:
+            return ""
+        row = parents.get(element)
+        if row is None or row.tag != "row" or not self._is_table_data_row(row):
+            return ""
+        block = parents.get(row)
+        if block is None:
+            return ""
+        cells = [c for c in row if c.tag != "option"]
+        if element not in cells:
+            return ""
+        column = cells.index(element)
+        siblings = [r for r in block if r.tag == "row"]
+        for candidate in reversed(siblings[: siblings.index(row)]):
+            if self._is_table_data_row(candidate):
+                continue
+            labels = [c for c in candidate if c.tag == "label" and not c.get("prop")]
+            if column < len(labels):
+                return labels[column].get("text_en") or labels[column].get("text") or ""
+            return ""
         return ""
 
     def _determine_entity_config(
