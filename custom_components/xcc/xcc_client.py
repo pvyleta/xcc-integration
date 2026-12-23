@@ -994,6 +994,10 @@ class XCCClient:
                 _LOGGER.warning("Request cancelled while fetching page %s (%d/%d)", page, i + 1, len(pages))
                 # Don't continue fetching if cancelled
                 raise
+            except XCCAuthError:
+                # Refused credentials are not a page error: the caller has to
+                # ask for new ones, not report missing pages.
+                raise
             except asyncio.TimeoutError:
                 _LOGGER.warning("Timeout fetching page %s (%d/%d)", page, i + 1, len(pages))
                 results[page] = f"Error: Timeout"

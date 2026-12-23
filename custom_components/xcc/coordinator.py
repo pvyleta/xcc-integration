@@ -224,13 +224,16 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
                 # Use Home Assistant's config directory for cookie storage
                 cookie_file = f"{self.hass.config.config_dir}/.xcc_session_{self.ip_address.replace('.', '_')}.json"
 
-                self._client = XCCClient(
+                # Kept only once connected: a client whose login failed has no
+                # session, and reusing it would fail every later poll.
+                client = XCCClient(
                     ip=self.ip_address,
                     username=self.username,
                     password=self.password,
                     cookie_file=cookie_file,
                 )
-                await self._client.__aenter__()  # Initialize the client
+                await client.__aenter__()
+                self._client = client
             else:
                 _LOGGER.debug("Reusing existing XCC client for %s", self.ip_address)
 

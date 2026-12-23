@@ -8,7 +8,7 @@ import logging
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 
 from .const import (
     CONF_ENTITY_TYPE,
@@ -74,6 +74,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         # Clean up coordinator from hass data
         hass.data[DOMAIN].pop(entry.entry_id)
         raise ConfigEntryNotReady(f"Request cancelled during initial data fetch: {err}") from err
+    except ConfigEntryAuthFailed:
+        # Home Assistant asks for the credentials again (config flow reauth).
+        hass.data[DOMAIN].pop(entry.entry_id)
+        raise
     except Exception as err:
         _LOGGER.error("Error during initial data fetch: %s", err)
         # Clean up coordinator from hass data

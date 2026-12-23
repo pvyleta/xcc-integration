@@ -20,6 +20,14 @@
           "language": "Jazyk názvů entit a voleb výběrů: angličtina nebo čeština. Nastavuje se jen zde; pozdější změna znamená integraci odebrat a přidat znovu.",
           "regenerate_entity_ids": "Nechte nezaškrtnuté, aby se při opětovném přidání integrace zachovala stávající ID entit a jejich historie. Zaškrtněte jen pokud chcete zastaralá ID s IP adresou (např. sensor.stav_jednotky_192_168_0_50_*) přepsat na kanonický tvar xcc_* — přejmenovaným entitám se tím resetuje historie."
         }
+      },
+      "reauth_confirm": {
+        "title": "Znovu se přihlaste k XCC regulátoru",
+        "description": "Regulátor na adrese {ip_address} odmítl uložené uživatelské jméno nebo heslo.",
+        "data": {
+          "username": "Uživatelské jméno",
+          "password": "Heslo"
+        }
       }
     },
     "error": {
@@ -29,7 +37,8 @@
       "unknown": "Během nastavení došlo k neočekávané chybě."
     },
     "abort": {
-      "already_configured": "Tento XCC regulátor je již nakonfigurován."
+      "already_configured": "Tento XCC regulátor je již nakonfigurován.",
+      "reauth_successful": "Přihlašovací údaje byly aktualizovány."
     }
   },
   "options": {
