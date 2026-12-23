@@ -28,9 +28,9 @@ def test_command_outcomes(filename, name, args, outcome):
         command.side_effect = outcome
     else:
         command.return_value = outcome
-    coordinator = SimpleNamespace(async_set_entity_value=command, async_set_value=command, async_request_refresh=AsyncMock())
+    coordinator = SimpleNamespace(async_set_entity_value=command, async_request_refresh=AsyncMock())
     entity = SimpleNamespace(name="Test", _prop="H4", _entity_data={"entity_id": "xcc_h4", "prop": "H4"},
-        _option_to_value={"Enabled": "1"}, _button_value="1", coordinator=coordinator,
+        _option_to_value={"Enabled": "1"}, _button_value="1", _scale=1.0, coordinator=coordinator,
         _attr_is_on=False, async_write_ha_state=Mock())
     call = namespace[name](entity, *args)
     if outcome is True:

@@ -9,6 +9,7 @@ pytest.importorskip("pytest_homeassistant_custom_component")
 
 from homeassistant.exceptions import HomeAssistantError  # noqa: E402
 
+from custom_components.xcc.entity_helpers import register_scale  # noqa: E402
 from tests.ha_harness import (  # noqa: E402, F401
     IP,
     fail_if_any,
@@ -96,8 +97,10 @@ async def test_every_number_writes_its_own_register(hass, xcc_setup):
         problem = _write_problem(requests, error, live)
         if problem is None:
             sent = next(r for r in requests if r.method == "POST").data
-            if [float(v) for v in sent.values()] != [value]:
-                problem = f"sent {sent} instead of {value}"
+            # A kW field over a W register sends W (descriptor ``multi``).
+            want = value * register_scale(coordinator.get_entity_config(live["prop"]))
+            if [float(v) for v in sent.values()] != [want]:
+                problem = f"sent {sent} instead of {want}"
         if problem:
             problems.append(f"{e.entity_id}: {problem}")
     fail_if_any(problems, "number writes went wrong")

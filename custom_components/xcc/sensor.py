@@ -28,7 +28,11 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
 from .coordinator import XCCDataUpdateCoordinator
-from .entity_helpers import format_entity_id_suffix, is_numeric_register
+from .entity_helpers import (
+    format_entity_id_suffix,
+    is_numeric_register,
+    register_scale,
+)
 from .entity import XCCEntity
 
 _LOGGER = logging.getLogger(__name__)
@@ -335,6 +339,8 @@ class XCCSensor(XCCEntity, SensorEntity):
                     device_class,
                 )
 
+        self._scale = register_scale(entity_config)
+
         # A mapped device class decides; otherwise the register type does.
         if device_class in STATE_CLASS_MAPPING:
             state_class = STATE_CLASS_MAPPING[device_class]
@@ -377,6 +383,11 @@ class XCCSensor(XCCEntity, SensorEntity):
         """Return the native value of the sensor."""
         raw_value = self._get_current_value()
         converted_value = self._convert_value_for_ha(raw_value)
+        if self._scale != 1:
+            try:
+                converted_value = float(raw_value) / self._scale
+            except (TypeError, ValueError):
+                pass
 
         # Log value retrieval for debugging (only occasionally to avoid spam)
         import random
