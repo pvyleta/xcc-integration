@@ -384,6 +384,40 @@ HIDDEN_BINARY_SENSORS: dict = {
         "entity_type": "binary_sensor",
         "writable": False,
     },
+    # Block status indicators: each is the `prop` of a descriptor <block> (the
+    # block's run icon), never an input element, so nothing in the web UI writes it.
+    "TUVSANITACEVYSTUP": {
+        "friendly_name": "Sanitace TUV běží",
+        "friendly_name_en": "DHW sanitation active",
+        "unit": "",
+        "entity_type": "binary_sensor",
+        "writable": False,
+        "device_class": "running",
+    },
+    "TCRVYSTUP": {
+        "friendly_name": "Cirkulace TUV běží",
+        "friendly_name_en": "DHW circulation running",
+        "unit": "",
+        "entity_type": "binary_sensor",
+        "writable": False,
+        "device_class": "running",
+    },
+    "BIVALENCE": {
+        "friendly_name": "Bivalentní zdroj aktivní",
+        "friendly_name_en": "Auxiliary source active",
+        "unit": "",
+        "entity_type": "binary_sensor",
+        "writable": False,
+        "device_class": "running",
+    },
+    "ALTERNATIVNIREZIMAKTIVNI": {
+        "friendly_name": "Alternativní režim aktivní",
+        "friendly_name_en": "Alternative mode active",
+        "unit": "",
+        "entity_type": "binary_sensor",
+        "writable": False,
+        "device_class": "running",
+    },
 }
 
 # Single descriptor-override table consumed by the coordinator at descriptor-load time.

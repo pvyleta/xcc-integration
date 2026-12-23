@@ -179,3 +179,22 @@ def test_known_friendly_names(sample_data_dir, prop, expected_id, expected_en):
         pytest.skip(f"{prop} not present in sample data; nothing to verify")
     assert meta["prop"] == prop
     assert meta["descriptor_config"].get("friendly_name_en") == expected_en
+
+
+@pytest.mark.parametrize(
+    "entity_id",
+    [
+        "xcc_tuvsanitacevystup",
+        "xcc_tcrvystup",
+        "xcc_bivalence",
+        "xcc_alternativnirezimaktivni",
+    ],
+)
+def test_block_status_outputs_are_read_only(sample_data_dir, entity_id):
+    """Block run indicators are binary sensors, not writable switches."""
+    entity_configs, raw_entities = _load_all(sample_data_dir)
+    processed_data, _ = process_entities(
+        raw_entities, entity_configs, language="english"
+    )
+    assert entity_id in processed_data["binary_sensors"]
+    assert entity_id not in processed_data["switches"]
