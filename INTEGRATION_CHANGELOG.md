@@ -79,6 +79,11 @@ longer does that. On upgrade the stored names of its sensors, binary sensors
 and buttons are cleared once (they were the integration's, not yours); from
 then on a rename sticks. Entity ids do not change.
 
+Expect most display names to change with this: Home Assistant now builds them
+itself as device name plus entity name, so "Outside temperature" becomes
+"<device> Outside temperature". Dashboards that do not set their own names
+show the longer form.
+
 #### **The settings backup command is a sensor, not a button**
 `FLASH-READWRITE` is the register the backup/restore buttons write into, not a
 button itself; pressing it sent `1` to no effect. It is now the read-only
