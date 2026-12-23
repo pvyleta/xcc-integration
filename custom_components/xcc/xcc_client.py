@@ -134,7 +134,12 @@ class XCCClient:
         self.descriptor_parser = XCCDescriptorParser()
 
     async def __aenter__(self):
-        await self.connect()
+        try:
+            await self.connect()
+        except BaseException:
+            # __aexit__ does not run when entry fails.
+            await self.close()
+            raise
         return self
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
@@ -810,7 +815,7 @@ class XCCClient:
         session_id = None
         _LOGGER.debug("Extracting session ID from cookies")
         for cookie in self.session.cookie_jar:
-            _LOGGER.debug("Found cookie: %s=%s", cookie.key, cookie.value)
+            _LOGGER.debug("Found cookie: %s", cookie.key)
             if cookie.key == "SoftPLC":
                 session_id = cookie.value
                 break
@@ -822,7 +827,7 @@ class XCCClient:
             )
             raise Exception("No SoftPLC cookie found")
 
-        _LOGGER.debug("Found session ID: %s", session_id)
+        _LOGGER.debug("Found session ID (%d chars)", len(session_id))
 
         # Login with hashed password
         passhash = hashlib.sha1(f"{session_id}{self.password}".encode()).hexdigest()
