@@ -2,6 +2,35 @@
 
 All notable changes to the XCC Heat Pump Controller Home Assistant integration.
 
+## [1.16.4] - 2026-12-23
+
+### 🐛 Bug Fixes
+
+#### **Controllers with the new AC Heating web interface connect again**
+After the controller's web interface update, a logged-out request is answered
+with an HTML login form instead of the old `<LOGIN>` XML. The integration did
+not recognise it, treated the form as data and never logged in: setup ended
+with `Failed to parse XML` / `Failed to discover active pages` and no entities
+(issue #15). Both login pages are recognised now, on first connect and when a
+session expires mid-poll. A failed login is reported as a missing page instead
+of being parsed as data. Thanks to @JiggsNephron for the fix (PR #16).
+
+#### **A write on an expired session is no longer reported as done**
+The controller answers a write on an expired session with HTTP 200 and its
+login page, so the write was dropped while Home Assistant showed success. The
+integration now logs in again and resends the write once.
+
+### ⚠️ Changed entities
+
+#### **Four status outputs are binary sensors, not switches**
+`TUVSANITACEVYSTUP` (DHW sanitation active), `TCRVYSTUP` (DHW circulation
+running), `BIVALENCE` (auxiliary source active) and `ALTERNATIVNIREZIMAKTIVNI`
+(alternative mode active) report what the controller is doing; they are not
+settings. They move from `switch.xcc_*` to `binary_sensor.xcc_*`. Update any
+dashboard or automation that reads them and delete the leftover unavailable
+switches. The enable switches (`TSC-POVOLENI`, `TCR-POVOLENI`, ...) are
+unchanged.
+
 ## [1.16.3] - 2026-12-04
 
 ### 🐛 Bug Fixes
