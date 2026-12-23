@@ -607,6 +607,7 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
             resolution = resolve_property(entity_id, self.data, self.entity_configs)
             prop = resolution.prop
             internal_name = resolution.internal_name
+            page = resolution.page
 
             if not prop:
                 _LOGGER.error(
@@ -635,7 +636,9 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
                 _LOGGER.debug("Using persistent XCC client for property setting")
                 client = self._client
                 try:
-                    success = await client.set_value(prop, value, internal_name=internal_name)
+                    success = await client.set_value(
+                        prop, value, internal_name=internal_name, page=page
+                    )
                     if success:
                         _LOGGER.debug("✅ Successfully set XCC property %s to %s", prop, value)
                         # Request immediate data refresh to update state
@@ -661,7 +664,9 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
                         password=self.password,
                         cookie_file=cookie_file,
                     ) as client:
-                        success = await client.set_value(prop, value, internal_name=internal_name)
+                        success = await client.set_value(
+                            prop, value, internal_name=internal_name, page=page
+                        )
                         if success:
                             _LOGGER.debug("✅ Successfully set XCC property %s to %s", prop, value)
                             # Request immediate data refresh to update state
