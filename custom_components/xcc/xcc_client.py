@@ -1146,14 +1146,24 @@ class XCCClient:
 
 
 
-    async def set_value(self, prop: str, value: str, internal_name: str | None = None) -> bool:
-        """Set a value on the XCC controller using the same approach as TUVMINIMALNI and other working entities.
+    async def set_value(
+        self,
+        prop: str,
+        value: str,
+        internal_name: str | None = None,
+        page: str | None = None,
+    ) -> bool:
+        """POST ``{register NAME: value}`` to the data page that owns ``prop``.
 
         Args:
-            prop: Property name (e.g., "TUVMINIMALNI", "SYSCONFIG-PAGE1-VISIBLE")
+            prop: Property name (e.g., "TUVMINIMALNI", "OKRUH1-KONSTANTA")
             value: Value to set (e.g., "45", "1")
-            internal_name: Optional pre-resolved internal NAME (e.g., "__R44907.0_BOOL_i").
-                           If provided, skips the page fetch + NAME lookup.
+            internal_name: Register NAME the value was read with (e.g.
+                "__R44907.0_BOOL_i"). Without it the page is fetched to look
+                the NAME up.
+            page: Data page the value was read from. Without it the page is
+                guessed from keywords in the prop name, which only knows a
+                handful of pages; callers that have the live poll pass both.
         """
         import logging
 
@@ -1162,21 +1172,20 @@ class XCCClient:
         try:
             _LOGGER.debug("🔧 Setting XCC property %s to value %s", prop, value)
 
-            # Determine which page this property is on based on common patterns
             prop_upper = prop.upper()
-            page_to_fetch = None
+            page_to_fetch = page or None
 
             # Circuit-namespaced props (OKRUH<n>-*) resolve to that circuit's
             # own data page; the page itself carries the prop under its bare
             # name, so unqualify before the NAME lookup below.
             lookup_props, prop_circuit = unqualify_circuit_prop(prop)
             if prop_circuit is not None:
-                page_to_fetch = okruh_data_page(prop_circuit)
+                page_to_fetch = page_to_fetch or okruh_data_page(prop_circuit)
             else:
                 # Same for room zones (MZONA<n>-*) and their MZONA1<n>.XML.
                 lookup_props, prop_zone = unqualify_zone_prop(prop)
                 if prop_zone is not None:
-                    page_to_fetch = mzona_data_page(prop_zone)
+                    page_to_fetch = page_to_fetch or mzona_data_page(prop_zone)
 
             tuv_keywords = ["TUV", "DHW", "ZASOBNIK", "TEPLOTA", "TALT"]
             if page_to_fetch is not None:

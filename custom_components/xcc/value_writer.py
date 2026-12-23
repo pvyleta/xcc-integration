@@ -5,9 +5,11 @@ entity_id (e.g. ``number.xcc_to_pozadovana_teplota``) back into the original
 XCC ``prop`` (e.g. ``TO-POZADOVANA-TEPLOTA``) plus the optional ``internal_name``
 that SYSCONFIG entities carry for the controller's internal addressing.
 
-Resolution is tried in four steps, from most-trustworthy (the live ``data``
-dict produced by the most recent poll) to weakest (uppercasing the suffix of
-the entity_id). The first step that succeeds wins.
+The live ``data`` dict of the most recent poll is the source of truth: it holds
+the register ``NAME`` and the data page each value was read from, and a write
+goes back to exactly that register on that page. The later steps (descriptor
+table, uppercased entity_id) only name a prop; the client then has to guess
+its page.
 
 This module is import-safe without Home Assistant — it operates on plain dicts
 and strings only.
@@ -41,6 +43,7 @@ class PropResolution:
 
     prop: str = ""
     internal_name: str | None = None
+    page: str | None = None
     method: str = ""
     attempted: list[str] = field(default_factory=list)
 
@@ -74,21 +77,21 @@ def resolve_property(
     data = data or {}
     entity_configs = entity_configs or {}
 
-    # Method 1 — exact lookup in the live per-type buckets. Most reliable
-    # because it captures both ``prop`` and ``internal_name`` from the same
-    # poll cycle that produced the entity HA is now writing to.
-    for bucket in ("numbers", "switches", "selects"):
-        bucket_data = data.get(bucket, {})
-        if entity_id in bucket_data:
-            entity_data = bucket_data[entity_id]
-            attrs = entity_data.get("attributes", {}) or {}
-            prop = attrs.get("prop")
-            if prop:
-                result.prop = prop
-                result.internal_name = attrs.get("internal_name")
-                result.method = f"found in {bucket} data"
-                result.attempted.append(result.method)
-                return result
+    # Method 1 — the live per-type buckets: prop, register NAME and page all
+    # come from the poll that produced the entity HA is now writing to.
+    for bucket in ("numbers", "switches", "selects", "buttons"):
+        entity_data = data.get(bucket, {}).get(entity_id)
+        if not entity_data:
+            continue
+        attrs = entity_data.get("attributes") or {}
+        prop = entity_data.get("prop") or attrs.get("field_name")
+        if prop:
+            result.prop = prop
+            result.internal_name = attrs.get("internal_name") or None
+            result.page = entity_data.get("page") or attrs.get("page") or None
+            result.method = f"found in {bucket} data"
+            result.attempted.append(result.method)
+            return result
 
     # Method 2 — flat ``entities`` list (older code path; some entities only
     # exist there, never in the per-type buckets).
@@ -98,6 +101,7 @@ def resolve_property(
             if prop:
                 result.prop = prop
                 result.internal_name = (entity.get("attributes") or {}).get("internal_name")
+                result.page = entity.get("page") or None
                 result.method = "found in general entities list"
                 result.attempted.append(result.method)
                 return result
