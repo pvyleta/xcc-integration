@@ -211,7 +211,7 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
 
         try:
             # Import XCC client here to avoid import issues
-            from .xcc_client import XCCClient, parse_xml_entities
+            from .xcc_client import XCCAuthError, XCCClient, parse_xml_entities
 
             # Create or reuse persistent client for session management
             if self._client is None:
@@ -380,9 +380,9 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
             _LOGGER.error(
                 "Error communicating with XCC controller %s: %s", self.ip_address, err
             )
-            # Auth failures have their own reauth flow — don't also trip the
-            # data-gathering alert on them; only count genuine gather failures.
-            if "authentication" in str(err).lower() or "login" in str(err).lower():
+            # Refused credentials are not a gather failure. Matched by type: a
+            # connection error can mention LOGIN.XML without being one.
+            if isinstance(err, XCCAuthError):
                 raise ConfigEntryAuthFailed(f"Authentication failed: {err}") from err
             self._note_gather_result([], poll_failed=True)
             raise UpdateFailed(

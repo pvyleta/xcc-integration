@@ -65,7 +65,7 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
     """
     # Import XCC client from the integration package
     try:
-        from .xcc_client import XCCClient
+        from .xcc_client import XCCAuthError, XCCClient
     except ImportError as err:
         raise CannotConnect("XCC client library not available") from err
 
@@ -85,6 +85,8 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
                 client.fetch_page("stavjed.xml"),
                 timeout=DEFAULT_TIMEOUT,
             )
+    except XCCAuthError as err:
+        raise InvalidAuth("Controller refused the credentials") from err
     except TimeoutError as err:
         raise CannotConnect("Connection timeout") from err
     except aiohttp.ClientError as err:

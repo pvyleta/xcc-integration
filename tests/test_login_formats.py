@@ -148,7 +148,7 @@ async def test_cancelled_authentication_propagates(client):
 @pytest.mark.parametrize("login_page", [LEGACY, MODERN])
 async def test_unsuccessful_login_post_is_rejected(client, login_page):
     client.session = Session([MODERN], post_response=login_page)
-    with pytest.raises(Exception, match="Authentication failed"):
+    with pytest.raises(client_module.XCCAuthError, match="Authentication failed"):
         await client._authenticate()
 
 
