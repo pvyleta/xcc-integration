@@ -232,3 +232,21 @@ def test_recorded_controller_pages_classified(client, sample):
         "utf-8", errors="replace"
     )
     assert client._is_login_page(content) == ("<LOGIN>" in content)
+
+
+@pytest.mark.asyncio
+async def test_failed_connect_closes_the_session(client):
+    client.connect = AsyncMock(side_effect=RuntimeError("Authentication failed"))
+    client.close = AsyncMock()
+    with pytest.raises(RuntimeError):
+        async with client:
+            pass
+    client.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_session_cookie_is_not_logged(client, caplog):
+    client.session = Session([MODERN], post_response=DATA)
+    with caplog.at_level("DEBUG"):
+        await client._authenticate()
+    assert "test-session" not in caplog.text
