@@ -34,6 +34,10 @@ PLATFORMS_TO_SETUP = [
 ]
 
 
+# Platforms built on XCCEntity, whose registry names older versions overwrote.
+_NAME_WRITTEN_DOMAINS = (Platform.SENSOR, Platform.BINARY_SENSOR, Platform.BUTTON)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up XCC Heat Pump Controller from a config entry."""
     # Log integration version for debugging
@@ -144,6 +148,31 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS_TO_SETUP)
 
     _LOGGER.info("✅ XCC integration setup complete for %s", entry.data.get("ip_address"))
+
+    return True
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Bring an entry created by an older version up to date."""
+    if entry.version > 1:
+        return False  # created by a newer version
+
+    if entry.minor_version < 2:
+        # Up to 1.16 every start wrote the computed name of each sensor,
+        # binary sensor and button into the registry's ``name`` field, the
+        # user's rename. A rename never survived a restart, so nothing stored
+        # there is the user's choice; left in place it would also hide every
+        # later name change. Clear it once.
+        from homeassistant.helpers import entity_registry as er
+
+        registry = er.async_get(hass)
+        cleared = 0
+        for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+            if entity.name is not None and entity.domain in _NAME_WRITTEN_DOMAINS:
+                registry.async_update_entity(entity.entity_id, name=None)
+                cleared += 1
+        _LOGGER.info("Cleared %d registry names written by older versions", cleared)
+        hass.config_entries.async_update_entry(entry, minor_version=2)
 
     return True
 

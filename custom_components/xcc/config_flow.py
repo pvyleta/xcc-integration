@@ -107,6 +107,8 @@ class XCCConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for XCC Heat Pump Controller."""
 
     VERSION = 1
+    # 2: registry names written by older versions cleared (async_migrate_entry).
+    MINOR_VERSION = 2
 
     @staticmethod
     @callback
