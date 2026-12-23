@@ -195,8 +195,6 @@ class XCCEntity(CoordinatorEntity[XCCDataUpdateCoordinator]):
         # xcc_* form before any consumer reads self.entity_id.
         self._migrate_legacy_entity_id()
 
-        # Force update entity name in registry if it has changed
-        await self._update_entity_registry_name()
 
     def _migrate_legacy_entity_id(self) -> None:
         """Rename registry entity_id to the canonical xcc_* form if needed.
@@ -249,38 +247,6 @@ class XCCEntity(CoordinatorEntity[XCCDataUpdateCoordinator]):
             _LOGGER.warning(
                 "Failed to migrate entity_id for %s: %s", self.entity_id, e
             )
-
-    async def _update_entity_registry_name(self) -> None:
-        """Update entity name in the entity registry if needed."""
-        try:
-            registry = er.async_get(self.hass)
-            entity_entry = registry.async_get(self.entity_id)
-
-            if entity_entry:
-                current_name = self._get_entity_name()
-
-                # Check if the name needs to be updated
-                if entity_entry.name != current_name:
-                    _LOGGER.info(
-                        "🔄 UPDATING ENTITY NAME: %s from '%s' to '%s'",
-                        self.entity_id, entity_entry.name or "None", current_name
-                    )
-
-                    # Update the entity registry
-                    registry.async_update_entity(
-                        self.entity_id,
-                        name=current_name
-                    )
-                else:
-                    _LOGGER.debug(
-                        "✅ Entity name already correct: %s = '%s'",
-                        self.entity_id, current_name
-                    )
-            else:
-                _LOGGER.debug("Entity not found in registry: %s", self.entity_id)
-
-        except Exception as e:
-            _LOGGER.warning("Failed to update entity registry name for %s: %s", self.entity_id, e)
 
     @property
     def available(self) -> bool:
