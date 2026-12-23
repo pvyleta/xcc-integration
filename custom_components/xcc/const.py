@@ -420,15 +420,90 @@ HIDDEN_BINARY_SENSORS: dict = {
     },
 }
 
+# Room zones (mzona.xml, shared by every MZONA1<n>.XML). Keyed by the page's
+# own prop; the MZONA<n>-* entities inherit these through the twin lookup.
+# Only what the descriptor gets wrong or leaves out:
+#   * the two block indicators are status outputs, not switches
+#   * the row switch is labelled "Heating circuit switch" in English
+#   * HYSTEREZE shares the requested-temperature row and is hidden by a
+#     visibility condition, so the parser never describes it
+#   * the remaining temperature differences carry no unit
+MZONA_DESCRIPTOR: dict = {
+    "MULTIZONOVEOVLADANISTATS-ZONA-OK": {
+        "friendly_name": "Zóna aktivní",
+        "friendly_name_en": "Zone active",
+        "unit": "",
+        "entity_type": "binary_sensor",
+        "writable": False,
+        "device_class": "running",
+    },
+    "MULTIZONOVEOVLADANISTATS-ZONA-UTLUM": {
+        "friendly_name": "Zóna v útlumu",
+        "friendly_name_en": "Zone in attenuation",
+        "unit": "",
+        "entity_type": "binary_sensor",
+        "writable": False,
+        "device_class": "running",
+    },
+    "MULTIZONOVEOVLADANI-ZONA-POVOLENI": {
+        "friendly_name": "Vypínač zóny",
+        "friendly_name_en": "Zone switch",
+        "unit": "",
+        "entity_type": "switch",
+        "writable": True,
+    },
+    "MULTIZONOVEOVLADANI-ZONA-HYSTEREZE": {
+        "friendly_name": "Hystereze teploty prostoru",
+        "friendly_name_en": "Room temperature hysteresis",
+        "entity_type": "number",
+        "data_type": "real",
+        "min": None,
+        "max": None,
+        "step": None,
+        "unit": "°C",
+        "unit_en": "°C",
+        "device_class": "temperature",
+        "writable": True,
+    },
+    "MULTIZONOVEOVLADANI-ZONA-HYSTEREZEPREPNUTIREZIMU": {
+        "friendly_name": "Hystereze přepnutí režimu",
+        "friendly_name_en": "Mode change hysteresis",
+        "entity_type": "number",
+        "data_type": "real",
+        "min": None,
+        "max": None,
+        "step": None,
+        "unit": "°C",
+        "unit_en": "°C",
+        "device_class": "temperature",
+        "writable": True,
+    },
+    "MULTIZONOVEOVLADANI-ZONA-UTLUM": {
+        "friendly_name": "Útlum o",
+        "friendly_name_en": "Attenuation by",
+        "entity_type": "number",
+        "data_type": "real",
+        "min": None,
+        "max": None,
+        "step": None,
+        "unit": "°C",
+        "unit_en": "°C",
+        "device_class": "temperature",
+        "writable": True,
+    },
+}
+
 # Single descriptor-override table consumed by the coordinator at descriptor-load time.
 # Sources are grouped above purely for readability; semantically all entries replace any
 # config inferred from descriptor XML or from the _BOOL_i register suffix:
 #   * STATUS_XML_DESCRIPTOR  — metadata for STATUS.XML (no paired descriptor file)
 #   * HIDDEN_SWITCHES        — promotes hidden _BOOL_i fields to writable switches
 #   * HIDDEN_BINARY_SENSORS  — pins read-only _BOOL_i status fields as binary_sensor
+#   * MZONA_DESCRIPTOR       — fixes for the shared room-zone descriptor
 # Add new manual overrides to whichever of the three source dicts fits the intent.
 DESCRIPTOR_OVERRIDES: dict = {
     **STATUS_XML_DESCRIPTOR,
     **HIDDEN_SWITCHES,
     **HIDDEN_BINARY_SENSORS,
+    **MZONA_DESCRIPTOR,
 }

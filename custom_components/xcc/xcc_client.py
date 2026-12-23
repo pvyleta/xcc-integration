@@ -89,6 +89,71 @@ def qualify_circuit_prop(prop: str, circuit: int | None) -> str:
     return f"OKRUH{circuit}-{prop}"
 
 
+# ---------------------------------------------------------------------------
+# Room-zone (MZO) namespacing
+# ---------------------------------------------------------------------------
+# mzona.xml describes one zone; MZONA1<n>.XML (zone n, 0-15) carries its values
+# under the same prop names on every page. Unlike circuits, zone 0 has no
+# earlier bare entities to preserve, so every zone is namespaced: the long
+# controller prefix is dropped and ``MZONA<n>-`` put in its place.
+_MZONA_DATA_PAGE_RE = re.compile(r"^MZONA1(\d+)\.XML$")
+_MZONA_PROP_RE = re.compile(r"^MZONA(\d+)-(.+)$")
+_ZONE_PROP_PREFIX = "MULTIZONOVEOVLADANI-ZONA-"
+_ZONE_STATS_PROP_PREFIX = "MULTIZONOVEOVLADANISTATS-ZONA-"
+_ZONE_STATS_SHORT = "STATS-"
+
+
+def mzona_data_page(zone: int) -> str:
+    """Return the data-page filename carrying ``zone``'s live values."""
+    return f"MZONA1{zone}.XML"
+
+
+def zone_from_mzona_page(page: str) -> int | None:
+    """Return the zone index a data page belongs to, or None."""
+    match = _MZONA_DATA_PAGE_RE.match((page or "").upper())
+    return int(match.group(1)) if match else None
+
+
+def qualify_zone_prop(prop: str, zone: int | None) -> str:
+    """Namespace a zone page's prop to ``MZONA<n>-*``.
+
+    ``MULTIZONOVEOVLADANI-ZONA-X`` becomes ``MZONA<n>-X``,
+    ``MULTIZONOVEOVLADANISTATS-ZONA-X`` becomes ``MZONA<n>-STATS-X`` and any
+    other page-local prop ``X`` becomes ``MZONA<n>-X``.
+    :data:`CIRCUIT_GLOBAL_PROPS` stay bare.
+    """
+    if zone is None or not prop:
+        return prop
+    upper = prop.upper()
+    if upper in CIRCUIT_GLOBAL_PROPS:
+        return prop
+    if upper.startswith(_ZONE_STATS_PROP_PREFIX):
+        prop = _ZONE_STATS_SHORT + prop[len(_ZONE_STATS_PROP_PREFIX):]
+    elif upper.startswith(_ZONE_PROP_PREFIX):
+        prop = prop[len(_ZONE_PROP_PREFIX):]
+    return f"MZONA{zone}-{prop}"
+
+
+def unqualify_zone_prop(prop: str) -> tuple[tuple[str, ...], int | None]:
+    """Inverse of :func:`qualify_zone_prop`: ``(page names to try, zone)``."""
+    match = _MZONA_PROP_RE.match((prop or "").upper())
+    if not match:
+        return (prop,), None
+    rest = match.group(2)
+    bases = [f"{_ZONE_PROP_PREFIX}{rest}", rest]
+    if rest.startswith(_ZONE_STATS_SHORT):
+        bases.insert(0, f"{_ZONE_STATS_PROP_PREFIX}{rest[len(_ZONE_STATS_SHORT):]}")
+    return tuple(bases), int(match.group(1))
+
+
+def qualify_page_prop(prop: str, page: str) -> str:
+    """Namespace ``prop`` by the circuit or zone its data page belongs to."""
+    zone = zone_from_mzona_page(page)
+    if zone is not None:
+        return qualify_zone_prop(prop, zone)
+    return qualify_circuit_prop(prop, circuit_from_okruh_page(page))
+
+
 def ordered_unique_pages(pages: list[str]) -> list[str]:
     """Dedupe data pages into a stable order.
 
@@ -384,6 +449,11 @@ class XCCClient:
                         # carries whether enabled or not — too loose to decide
                         # which okruh data pages are worth polling.
                         'enabled': len(active_elem_v) > 0,
+                        # A room zone has no enable bit in main.xml; a zone
+                        # in use carries a name or an icon.
+                        'zone_in_use': page_type == 'mixed_zone' and (
+                            bool((page_name or '').strip()) or is_active
+                        ),
                         'type': page_type,
                         'zone_id': int(zone_id) if zone_id else None
                     }
@@ -653,7 +723,7 @@ class XCCClient:
             # Step 2: Extract descriptor pages from active pages
             descriptor_pages = []
             for page_url, info in pages_info.items():
-                if info['active']:
+                if info['active'] or info.get('zone_in_use'):
                     # Convert page URL to descriptor format
                     # e.g., 'okruh.xml?page=0' -> 'okruh.xml'
                     desc_page = page_url.split('?')[0]
@@ -711,6 +781,24 @@ class XCCClient:
                     p for p in data_pages if not _OKRUH_DATA_PAGE_RE.match(p.upper())
                 ]
                 data_pages.extend(circuit_pages)
+
+            # Step 5c: room-zone data pages. Every MZONA1<n>.XML answers with a
+            # full page whether the zone exists or not, so the pattern probe in
+            # discover_data_pages cannot tell; poll only zones main.xml shows
+            # in use.
+            zone_pages = []
+            for page_url, info in pages_info.items():
+                match = re.match(r'^mzona\.xml\?p=(\d+)$', str(page_url).strip().lower())
+                if match and info.get('zone_in_use'):
+                    zone_pages.append(mzona_data_page(int(match.group(1))))
+                    _LOGGER.info(
+                        "Room zone '%s' (%s) is in use -> %s",
+                        info.get('name'), page_url, zone_pages[-1],
+                    )
+            data_pages = [
+                p for p in data_pages if not _MZONA_DATA_PAGE_RE.match(p.upper())
+            ]
+            data_pages.extend(zone_pages)
 
             data_pages = ordered_unique_pages(data_pages)
 
@@ -1084,6 +1172,11 @@ class XCCClient:
             lookup_props, prop_circuit = unqualify_circuit_prop(prop)
             if prop_circuit is not None:
                 page_to_fetch = okruh_data_page(prop_circuit)
+            else:
+                # Same for room zones (MZONA<n>-*) and their MZONA1<n>.XML.
+                lookup_props, prop_zone = unqualify_zone_prop(prop)
+                if prop_zone is not None:
+                    page_to_fetch = mzona_data_page(prop_zone)
 
             tuv_keywords = ["TUV", "DHW", "ZASOBNIK", "TEPLOTA", "TALT"]
             if page_to_fetch is not None:
@@ -1173,9 +1266,6 @@ def parse_xml_entities(
 
     entities = []
 
-    # Non-zero for a secondary heating circuit's data page; its TO-* props get
-    # namespaced so they don't collide with circuit 0's.
-    circuit = circuit_from_okruh_page(page_name)
 
     _LOGGER.debug(
         "Parsing XML for page %s, content length: %d bytes", page_name, len(xml_content)
@@ -1214,7 +1304,7 @@ def parse_xml_entities(
         skipped_count = 0
 
         for i, elem in enumerate(input_elements):
-            prop = qualify_circuit_prop(elem.get("P"), circuit)
+            prop = qualify_page_prop(elem.get("P"), page_name)
             value = elem.get("VALUE")
 
             # Only log first 3 elements once per function call to avoid spam (they're always the same)
@@ -1359,7 +1449,7 @@ def parse_xml_entities(
         _LOGGER.debug("Processing prop elements for %s", page_name)
 
     for elem in prop_elements:
-        prop = qualify_circuit_prop(elem.get("prop"), circuit)
+        prop = qualify_page_prop(elem.get("prop"), page_name)
         if not prop:
             continue
 
@@ -1409,7 +1499,7 @@ def parse_xml_entities(
         nast_processed = 0
 
         for elem in nast_elements:
-            prop = qualify_circuit_prop(elem.get("prop"), circuit)
+            prop = qualify_page_prop(elem.get("prop"), page_name)
             if not prop:
                 continue
 

@@ -27,18 +27,31 @@ _REPEATED_UNDERSCORES = re.compile(r"_+")
 # local so this module stays dependency-free (see module docstring).
 _OKRUH_DATA_PAGE_RE = re.compile(r"^OKRUH1(\d+)\.XML$")
 _OKRUH_PROP_RE = re.compile(r"^OKRUH(\d+)-(.+)$")
+# Room-zone namespacing, mirroring xcc_client.qualify_zone_prop.
+_MZONA_DATA_PAGE_RE = re.compile(r"^MZONA1(\d+)\.XML$")
+_MZONA_PROP_RE = re.compile(r"^MZONA(\d+)-(.+)$")
 
 
 def _circuit_base_props(prop: str) -> tuple[str, ...]:
-    """Return the bare names a circuit-namespaced prop may stand for.
+    """Return the page-level names a namespaced prop may stand for.
 
     ``OKRUH<n>-X`` was either ``TO-X`` or ``X`` on its page; ``TO-X`` first.
+    ``MZONA<n>-X`` was ``MULTIZONOVEOVLADANI-ZONA-X`` or ``X``, and
+    ``MZONA<n>-STATS-X`` was ``MULTIZONOVEOVLADANISTATS-ZONA-X``.
     Empty when ``prop`` is not namespaced.
     """
-    match = _OKRUH_PROP_RE.match((prop or "").upper())
-    if not match:
-        return ()
-    return f"TO-{match.group(2)}", match.group(2)
+    upper = (prop or "").upper()
+    match = _OKRUH_PROP_RE.match(upper)
+    if match:
+        return f"TO-{match.group(2)}", match.group(2)
+    match = _MZONA_PROP_RE.match(upper)
+    if match:
+        rest = match.group(2)
+        bases = [f"MULTIZONOVEOVLADANI-ZONA-{rest}", rest]
+        if rest.startswith("STATS-"):
+            bases.insert(0, f"MULTIZONOVEOVLADANISTATS-ZONA-{rest[6:]}")
+        return tuple(bases)
+    return ()
 
 
 def _in_table(prop: str, table: dict[str, Any]) -> bool:
@@ -54,6 +67,21 @@ def circuit_of_prop(prop: str) -> int | None:
     """Return the circuit index a namespaced prop belongs to, else None."""
     match = _OKRUH_PROP_RE.match((prop or "").upper())
     return int(match.group(1)) if match else None
+
+
+def zone_of_prop(prop: str) -> int | None:
+    """Return the room-zone index a namespaced prop belongs to, else None."""
+    match = _MZONA_PROP_RE.match((prop or "").upper())
+    return int(match.group(1)) if match else None
+
+
+def _page_name_key(prop: str) -> str | None:
+    """Namespace (``OKRUH<n>`` / ``MZONA<n>``) whose PAGENAME labels ``prop``."""
+    circuit = circuit_of_prop(prop)
+    if circuit is not None:
+        return f"OKRUH{circuit}"
+    zone = zone_of_prop(prop)
+    return f"MZONA{zone}" if zone is not None else None
 
 
 def own_or_twin_config(prop: str, table: dict[str, Any]) -> dict[str, Any]:
@@ -75,10 +103,10 @@ def circuit_label(circuit: int, page_name: str | None = None) -> str:
 
 def circuit_page_name(entities: dict[str, dict[str, Any]], prop: str) -> str | None:
     """Live ``PAGENAME`` of the circuit ``prop`` belongs to, from entity metadata."""
-    circuit = circuit_of_prop(prop)
-    if circuit is None:
+    key = _page_name_key(prop)
+    if key is None:
         return None
-    meta = entities.get(f"xcc_okruh{circuit}_pagename") or {}
+    meta = entities.get(f"xcc_{key.lower()}_pagename") or {}
     return (meta.get("data") or {}).get("state")
 
 
@@ -91,11 +119,31 @@ def qualify_circuit_name(name: str, prop: str, page_name: str | None = None) -> 
     the bare prop, matching how circuit 0's undescribed twin is named.
     """
     circuit = circuit_of_prop(prop)
-    if circuit is None:
+    zone = zone_of_prop(prop)
+    if circuit is None and zone is None:
         return name
     if not name or name.upper() == prop.upper():
         name = prop.split("-", 1)[1]
+    if zone is not None:
+        # Every zone is labelled, zone 0 included: none has a bare twin.
+        return f"{(page_name or '').strip() or f'Zone {zone + 1}'} {name}"
     return f"{circuit_label(circuit, page_name)} {name}"
+
+
+_REAL_DECIMALS_RE = re.compile(r"_REAL_\.(\d)f$")
+
+
+def number_step(configured_step: float | None, internal_name: str | None) -> float:
+    """Increment for a number entity.
+
+    A descriptor step wins. Descriptors rarely carry one, so otherwise the
+    register's own format decides: ``__R60812_REAL_.1f`` holds one decimal,
+    hence 0.1. Anything else steps by 1.
+    """
+    if configured_step is not None:
+        return configured_step
+    match = _REAL_DECIMALS_RE.search(internal_name or "")
+    return 10 ** -int(match.group(1)) if match else 1.0
 
 
 def format_entity_id_suffix(prop: str) -> str:
@@ -213,6 +261,7 @@ _DEVICE_PRIORITY: tuple[str, ...] = (
     "BIV",
     "BIVTUV",
     "OKRUH",
+    "MZONA",
     "TUV1",
     "TUV2",
     "BAZEN1",
@@ -241,7 +290,7 @@ def _resolve_friendly_name(
     config: dict[str, Any],
     prop: str,
     language: str,
-    page_names: dict[int, str] | None = None,
+    page_names: dict[str | None, str] | None = None,
 ) -> str:
     """Return the preferred friendly name for the given descriptor config.
 
@@ -262,9 +311,7 @@ def _resolve_friendly_name(
             or prop
         )
 
-    circuit = circuit_of_prop(prop)
-    page_name = (page_names or {}).get(circuit) if circuit is not None else None
-    return qualify_circuit_name(name, prop, page_name)
+    return qualify_circuit_name(name, prop, (page_names or {}).get(_page_name_key(prop)))
 
 
 def _normalize_page_to_device(page: str, prop: str) -> str:
@@ -278,6 +325,9 @@ def _normalize_page_to_device(page: str, prop: str) -> str:
         # prevented by prop namespacing (see xcc_client.qualify_circuit_prop),
         # not by the device key.
         return "OKRUH"
+    if page_upper.startswith("MZONA"):
+        # mzona.xml + every zone's MZONA1<n>.XML fold into one device.
+        return "MZONA"
     if page_upper.startswith("NAST"):
         # nast.xml descriptor + the NAST1/2/3.XML data pages it spans (one per
         # <block data="NASTn">). All fold into the single NAST device; without
@@ -353,15 +403,15 @@ def process_entities(
 
     entities_with_descriptors: list[dict[str, Any]] = []
     entities_without_descriptors: list[dict[str, Any]] = []
-    page_names: dict[int, str] = {}
+    page_names: dict[str | None, str] = {}
 
     for entity in raw_entities:
         prop = entity["attributes"]["field_name"]
         page = entity["attributes"].get("page", "unknown")
         has_descriptor = _in_table(prop, entity_configs)
-        circuit = circuit_of_prop(prop)
-        if circuit is not None and prop.upper() == f"OKRUH{circuit}-PAGENAME":
-            page_names[circuit] = entity.get("state") or ""
+        name_key = _page_name_key(prop)
+        if name_key is not None and prop.upper() == f"{name_key}-PAGENAME":
+            page_names[name_key] = entity.get("state") or ""
         is_nast_entity = page.upper().startswith("NAST")
         is_sysconfig_entity = prop.startswith("SYSCONFIG-")
         if has_descriptor or is_nast_entity or is_sysconfig_entity:
