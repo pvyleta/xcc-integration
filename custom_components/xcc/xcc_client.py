@@ -879,6 +879,17 @@ class XCCClient:
         except Exception:
             pass  # Non-critical
 
+    async def _recover_session(self) -> None:
+        """Re-authenticate after the controller answered with its login page.
+
+        Serialized per controller; a request that waited for the lock reuses
+        the session another request has just restored.
+        """
+        lock = _auth_locks.setdefault(self.ip, asyncio.Lock())
+        async with lock:
+            if not await self._test_session():
+                await self._authenticate()
+
     async def fetch_page(self, page: str) -> str:
         """Fetch XML page content with proper encoding detection and session validation."""
         import asyncio
@@ -919,17 +930,7 @@ class XCCClient:
                     if self._is_login_page(content):
                         _LOGGER.warning("Received LOGIN page for %s - session has expired, re-authenticating", page)
 
-                        # Use the same locking mechanism as in connect() to prevent concurrent re-authentication
-                        if self.ip not in _auth_locks:
-                            _auth_locks[self.ip] = asyncio.Lock()
-
-                        async with _auth_locks[self.ip]:
-                            # Test session again in case another request just re-authenticated
-                            if await self._test_session():
-                                _LOGGER.debug("Session became valid while waiting for re-authentication lock")
-                            else:
-                                # Re-authenticate
-                                await self._authenticate()
+                        await self._recover_session()
 
                         # Retry the same request with new session
                         async with self.session.get(f"http://{self.ip}/{page}") as retry_resp:
@@ -1123,15 +1124,29 @@ class XCCClient:
 
             _LOGGER.debug("🔄 Setting %s=%s via POST to %s", internal_name, value, page_to_fetch)
 
-            async with self.session.post(url, data=data) as resp:
-                _LOGGER.debug("📡 POST response: status=%d", resp.status)
+            # An expired session answers a write with HTTP 200 and the login
+            # page, so the status alone does not prove the write was accepted.
+            for attempt in range(2):
+                async with self.session.post(url, data=data) as resp:
+                    status = resp.status
+                    body = (await resp.read()).decode("utf-8", errors="replace")
+                _LOGGER.debug("📡 POST response: status=%d", status)
 
-                if resp.status == 200:
+                if status != 200:
+                    _LOGGER.error("❌ POST failed with status %d", status)
+                    return False
+                if not self._is_login_page(body):
                     _LOGGER.debug("✅ Successfully set XCC property %s to %s", prop, value)
                     return True
-                else:
-                    _LOGGER.error("❌ POST failed with status %d", resp.status)
-                    return False
+                if attempt == 0:
+                    _LOGGER.warning(
+                        "Received LOGIN page writing %s - session has expired, re-authenticating",
+                        prop,
+                    )
+                    await self._recover_session()
+
+            _LOGGER.error("❌ Still receiving LOGIN page writing %s after re-authentication", prop)
+            return False
 
         except Exception as err:
             _LOGGER.error("❌ Error setting XCC property %s to %s: %s", prop, value, err)

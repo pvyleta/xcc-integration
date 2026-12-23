@@ -165,3 +165,70 @@ async def test_encoding_fallback_is_preserved(client):
     page = '<?xml version="1.0" encoding="unknown-codec"?>' + DATA
     client.session = Session([page])
     assert await client.fetch_page("STATUS.XML") == page
+
+
+class WriteSession(Session):
+    """Session whose POSTs answer from a queue and are recorded."""
+
+    def __init__(self, post_responses):
+        super().__init__([])
+        self.post_responses = iter(post_responses)
+        self.posts = []
+
+    def post(self, url, data):
+        self.posts.append((url, data))
+        return Response(next(self.post_responses))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("login_page", [LEGACY, MODERN])
+async def test_write_on_expired_session_reauthenticates_and_retries(client, login_page):
+    client.session = WriteSession([login_page, DATA])
+    client._test_session = AsyncMock(return_value=False)
+    client._authenticate = AsyncMock()
+    assert await client.set_value("TUVMINIMALNI", "45", internal_name="__R1_REAL_.1f")
+    client._authenticate.assert_awaited_once()
+    assert client.session.posts == [
+        ("http://192.0.2.1/TUV11.XML", {"__R1_REAL_.1f": "45"})
+    ] * 2
+
+
+@pytest.mark.asyncio
+async def test_write_still_rejected_after_reauthentication_fails(client):
+    client.session = WriteSession([MODERN, MODERN])
+    client._test_session = AsyncMock(return_value=False)
+    client._authenticate = AsyncMock()
+    assert not await client.set_value("TUVMINIMALNI", "45", internal_name="__R1_REAL_.1f")
+    assert len(client.session.posts) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body", [DATA, ""])
+async def test_accepted_write_is_sent_once(client, body):
+    client.session = WriteSession([body])
+    client._authenticate = AsyncMock()
+    assert await client.set_value("TUVMINIMALNI", "45", internal_name="__R1_REAL_.1f")
+    client._authenticate.assert_not_awaited()
+    assert len(client.session.posts) == 1
+
+
+def test_recorded_legacy_login_page_is_detected(client):
+    legacy = (ROOT / "tests/sample_data/LOGIN.XML").read_bytes().decode("windows-1250")
+    assert client._is_login_page(legacy)
+
+
+@pytest.mark.parametrize(
+    "sample",
+    sorted(
+        p.name
+        for p in (ROOT / "tests/sample_data").iterdir()
+        if p.suffix.lower() == ".xml"
+    ),
+)
+def test_recorded_controller_pages_classified(client, sample):
+    # Some fixtures (SPOT1.XML, spot.xml) were captured logged out and hold
+    # the legacy login page, so the expectation comes from the content.
+    content = (ROOT / "tests/sample_data" / sample).read_bytes().decode(
+        "utf-8", errors="replace"
+    )
+    assert client._is_login_page(content) == ("<LOGIN>" in content)
