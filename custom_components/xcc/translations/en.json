@@ -20,6 +20,14 @@
           "language": "Language of entity names and of select options: English or Czech. Set once here; changing it later means removing and re-adding the integration.",
           "regenerate_entity_ids": "Leave unchecked to keep any existing entity IDs and their recorder history when re-adding the integration. Tick only to rewrite legacy IP-based entity IDs (e.g. sensor.stav_jednotky_192_168_0_50_*) to the canonical xcc_* form — this will reset history for renamed entities."
         }
+      },
+      "reauth_confirm": {
+        "title": "Sign in to the XCC controller again",
+        "description": "The controller at {ip_address} refused the stored username or password.",
+        "data": {
+          "username": "Username",
+          "password": "Password"
+        }
       }
     },
     "error": {
@@ -29,7 +37,8 @@
       "unknown": "Unexpected error occurred during setup."
     },
     "abort": {
-      "already_configured": "This XCC controller is already configured."
+      "already_configured": "This XCC controller is already configured.",
+      "reauth_successful": "The credentials were updated."
     }
   },
   "options": {
