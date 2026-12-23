@@ -39,6 +39,41 @@ from titles and names:
 Home Assistant may ask what to do with the statistics of a sensor whose unit
 changed; number entities have none. Prompted by PR #10, thanks to @Scoofer4.
 
+#### **About 250 controls start to work, so check what you automate**
+A write needs the controller's page and its internal register name. The
+integration read both on every poll, then guessed the page again from words in
+the setting's name when writing. That worked for most hot water, PV and
+circuit-0 settings and failed for every control on the auxiliary source, the
+heat pump settings (`NAST`), the unit status page and parts of other pages:
+252 of 541 writable entities on the sample controller never reached it. Writes
+now go to the register and page the value was read from; nothing is guessed.
+A switch or number that used to do nothing now changes the controller.
+
+#### **kW settings over W registers change value by 1000**
+`number.xcc_fve_peakshavingmaxpower`, `number.xcc_fve_chargeatcheapchrgpower`,
+`number.xcc_fve_feedlimitconfig_powerlimit`,
+`number.xcc_fve_feedlimitconfig_pricelimit` and the read-only
+`sensor.xcc_fvm0_feedlimit_limitvalue` / `sensor.xcc_fvm1_feedlimit_limitvalue`
+are kW fields whose registers hold watts. They showed `2500 kW` for 2.5 kW,
+and setting `5` wrote 5 W. They now show and take kW. Automations that set
+them must pass kW. The scaling is read off the controller's page description
+(`multi="3"`) and not yet confirmed against a live controller: compare one
+value with the controller's own web page after updating.
+
+#### **Names you gave sensors, binary sensors and buttons are reset once**
+Older versions wrote their own name into the entity registry on every start,
+which is where a name you set yourself is stored: your rename was undone on
+each restart and controller-side name changes never showed. The integration no
+longer does that. On upgrade the stored names of its sensors, binary sensors
+and buttons are cleared once (they were the integration's, not yours); from
+then on a rename sticks. Entity ids do not change.
+
+#### **The settings backup command is a sensor, not a button**
+`FLASH-READWRITE` is the register the backup/restore buttons write into, not a
+button itself; pressing it sent `1` to no effect. It is now the read-only
+`sensor.xcc_flash_readwrite`; delete the leftover unavailable button. The real
+buttons send the value the controller's page defines for them.
+
 ### ✨ New
 
 #### **Controller faults as one sensor**
@@ -83,6 +118,31 @@ showed `aiohttp` need not be a requirement: Home Assistant ships it.
 Number entities stepped by 1, so a value such as 21.5 °C could not be entered
 in the UI. The step now follows the register's own precision (0.1 for
 one-decimal registers) unless the controller's descriptor sets one.
+
+#### **A changed password asks for the new one**
+When the controller refused the stored credentials the integration retried
+forever with nothing to click. Home Assistant now shows "Reconfigure" with a
+sign-in form, during setup and when it happens mid-run. A wrong password in
+the first setup form says "invalid username or password" instead of "cannot
+connect".
+
+#### **Numeric sensors without a known unit get statistics**
+About 70 numeric read-only values (counters, percentages without a device
+class, run hours) had no state class, so Home Assistant recorded no long-term
+statistics for them. The state class now follows the register's own type.
+
+#### **English installs show English setup texts**
+The integration shipped no English translation file, so setup, Configure and
+Repairs showed raw keys or nothing. The language field has a label and says
+that it cannot be changed after setup.
+
+#### **Integer registers get integers**
+A number entity sent `9.0` to an integer register; values now follow the
+register's own type and decimals.
+
+#### **One request fewer per poll**
+Each poll fetched `main.xml` for a feature that had never worked (it stopped
+on an internal error before creating anything). Fetch and dead code are gone.
 
 ## [1.16.4] - 2026-12-23
 
