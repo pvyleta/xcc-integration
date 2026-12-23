@@ -28,7 +28,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
 from .coordinator import XCCDataUpdateCoordinator
-from .entity_helpers import format_entity_id_suffix
+from .entity_helpers import format_entity_id_suffix, is_numeric_register
 from .entity import XCCEntity
 
 _LOGGER = logging.getLogger(__name__)
@@ -270,12 +270,13 @@ class XCCSensor(XCCEntity, SensorEntity):
         # inherit a bogus unit from the CAS->h descriptor heuristic. Strip the unit
         # for non-numeric fields so they render as plain string sensors. Belt to the
         # descriptor-level fix — this also catches data-only fields like SCAS.
-        resolved_data_type = str(
-            entity_data.get("attributes", {}).get("data_type")
-            or entity_config.get("data_type")
-            or ""
-        ).lower()
-        if resolved_data_type in ("datetime", "date", "time", "string"):
+        # The coordinator's metadata nests the parsed entity under "data".
+        raw_attributes = (entity_data.get("data") or entity_data).get("attributes") or {}
+        data_types = {
+            str(raw_attributes.get("data_type") or "").lower(),
+            str(entity_config.get("data_type") or "").lower(),
+        }
+        if data_types & {"datetime", "date", "time", "string"}:
             ha_unit = None
 
         # Determine device class - prioritize descriptor information
@@ -334,103 +335,15 @@ class XCCSensor(XCCEntity, SensorEntity):
                     device_class,
                 )
 
-        # Determine state class based on device class and data type hints
-        state_class = None
-
-        # Get XML name for type analysis (used in multiple places)
-        xml_name = entity_data.get("attributes", {}).get("name", "") or "unknown"
-
-        # First, check if we have a device class mapping
+        # A mapped device class decides; otherwise the register type does.
         if device_class in STATE_CLASS_MAPPING:
             state_class = STATE_CLASS_MAPPING[device_class]
+        elif is_numeric_register(
+            raw_attributes.get("internal_name"), entity_config.get("data_type")
+        ):
+            state_class = SensorStateClass.MEASUREMENT
         else:
-            # Use data type hints from XML to determine if this should be numeric
-
-            # Check descriptor information for data type
-            descriptor_data_type = entity_config.get("data_type", "")
-
-            # Look for clear indicators of string types
-            is_clearly_string = (
-                "STRING" in xml_name.upper()
-                or "TIME" in xml_name.upper()  # Time values like "03:00"
-                or "_s" in xml_name  # String suffix
-                or "Thh:mm" in xml_name  # Time format indicator
-                or descriptor_data_type == "time"  # From descriptor parser
-                or prop
-                in [
-                    "SNAZEV1",
-                    "SNAZEV2",
-                    "DEVICE_NAME",
-                    "LOCATION",
-                ]  # Known string fields
-            )
-
-            # Look for clear indicators of boolean types (should not have state class)
-            is_clearly_boolean = (
-                "BOOL" in xml_name.upper()
-                or "_BOOL_" in xml_name.upper()
-                or prop in [
-                    "SZAPNUTO",  # Known boolean system status
-                    "ENABLED",
-                    "ACTIVE",
-                    "STATUS",
-                ]  # Known boolean fields
-                or (
-                    # Check if current value is clearly boolean (0/1 only)
-                    entity_data.get("state", "") in ["0", "1", 0, 1]
-                    and xml_name.endswith("_i")  # Integer type but likely boolean
-                    and len(str(entity_data.get("state", ""))) == 1  # Single digit
-                )
-            )
-
-            # Look for clear indicators of numeric types (should have state class)
-            is_clearly_numeric = (
-                "REAL" in xml_name.upper()
-                or "INT" in xml_name.upper()
-                or "FLOAT" in xml_name.upper()
-                or "_f" in xml_name  # Float suffix
-                or ("_i" in xml_name and not is_clearly_boolean)  # Integer suffix but not boolean
-                or ".1f" in xml_name  # Float format
-                or prop
-                in [
-                    "SVENKU",
-                    "TEMPERATURE",
-                    "TEMP",
-                    "PRESSURE",
-                    "POWER",
-                ]  # Known numeric fields
-            )
-
-            if is_clearly_string or is_clearly_boolean:
-                # Definitely a string or boolean sensor - no state class
-                state_class = None
-                if is_clearly_boolean:
-                    _LOGGER.debug(
-                        "Entity %s identified as boolean, no state class assigned", prop
-                    )
-            elif is_clearly_numeric or device_class is not None:
-                # Likely numeric or has device class - default to measurement
-                state_class = SensorStateClass.MEASUREMENT
-            else:
-                # Unknown type - check current value as fallback, but be more careful
-                current_value = entity_data.get("state", "")
-                if current_value is not None:
-                    try:
-                        numeric_value = float(str(current_value))
-                        # Check if this looks like a boolean disguised as numeric
-                        if str(current_value) in ["0", "1", "0.0", "1.0"] and xml_name.endswith("_i"):
-                            # Likely a boolean value - no state class
-                            state_class = None
-                            _LOGGER.debug(
-                                "Entity %s appears to be boolean (value=%s), no state class assigned",
-                                prop, current_value
-                            )
-                        else:
-                            # Current value is numeric and not boolean - probably should have state class
-                            state_class = SensorStateClass.MEASUREMENT
-                    except (ValueError, TypeError):
-                        # Current value is not numeric - no state class
-                        state_class = None
+            state_class = None
 
         # Get entity name using coordinator's language-aware method
         entity_name = coordinator._get_friendly_name(entity_config, prop)
@@ -449,17 +362,6 @@ class XCCSensor(XCCEntity, SensorEntity):
                 entity_name,
                 friendly_name_cs,
                 friendly_name_en,
-            )
-
-        # Special logging for entities that might cause state class issues (DEBUG level)
-        safe_xml_name = locals().get('xml_name', 'undefined')
-        if prop in ["SZAPNUTO"] or (safe_xml_name != 'undefined' and "BOOL" in safe_xml_name.upper()):
-            _LOGGER.debug(
-                "🔍 Boolean entity %s: state_class=%s, xml_name=%s, value=%s",
-                prop,
-                state_class,
-                safe_xml_name,
-                entity_data.get("state", "N/A"),
             )
 
         return SensorEntityDescription(
