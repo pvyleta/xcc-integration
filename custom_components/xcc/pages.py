@@ -205,8 +205,7 @@ def pages_to_read(blocks: list[Block], values: dict[str, str]) -> list[str]:
     (circulation that is not installed, the heating curve of a circuit run at
     constant temperature). A page with nothing to show is not read, so its
     settings do not become entities. A condition on a value not read yet does
-    not hold; every data page of a menu page carries the values its blocks
-    depend on, so one read of any of them settles the rest.
+    not hold; :func:`pages_to_probe` names the pages worth one read to learn it.
     """
     shown = [
         block.data_page
@@ -214,3 +213,22 @@ def pages_to_read(blocks: list[Block], values: dict[str, str]) -> list[str]:
         if all(_same_value(values.get(prop), value) for prop, value in block.conditions)
     ]
     return list(dict.fromkeys(shown))
+
+
+def pages_to_probe(blocks: list[Block], values: dict[str, str]) -> list[str]:
+    """Data pages of blocks that hang on a value nothing has read yet.
+
+    Usually another page of the same menu entry carries the value. Where the
+    block's own page is the only one that does (``aku.xml``: one block, shown
+    when ``VARIANTAAKUMULACE`` is 1, a prop only ``AKU1.XML`` has), the page
+    has to be read once to find out. A block with a known condition that
+    fails is hidden whatever the unknown ones say.
+    """
+    probe = []
+    for block in blocks:
+        known = [(p, v) for p, v in block.conditions if p in values]
+        if len(known) == len(block.conditions):
+            continue
+        if all(_same_value(values[p], v) for p, v in known):
+            probe.append(block.data_page)
+    return list(dict.fromkeys(probe))

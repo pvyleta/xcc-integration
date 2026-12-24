@@ -12,8 +12,12 @@ read when the controller reports it in use, and inside a page only the blocks
 its web interface shows. Until 2.0 every page with an icon was read, so an
 installation without a pool still had about 160 pool entities. On upgrade the
 entities of pages that are no longer read are removed once, after the first
-complete poll. Nothing is lost for good: tick the page under **Configure** and
-its entities return under the same entity IDs.
+complete poll. On the controller this was developed against that is about 400
+of 1370 entities: 290 of pages not in use (second hot water tank, pools,
+solar, buffer tank) and 113 of a photovoltaics block the controller hides.
+Nothing is lost for good: tick the page under **Configure** and its entities
+return under the same entity IDs. Renames, areas and a manual disable of a
+removed entity may not come back with it.
 
 A setting that is hidden on the controller is hidden here too. Its entities
 appear by themselves, without a reload, once the controller shows the block.
@@ -23,12 +27,14 @@ Weekly schedules (heating circuit attenuation, hot water, circulation and
 others) and other hh:mm settings were read-only text sensors
 (`sensor.xcc_us_mon_ton1`). They are now settable `time` entities
 (`time.xcc_us_mon_ton1`), named by day and slot. The old sensor entities are
-removed on upgrade. The hot water tank's schedule used the same names as the
+removed on upgrade, about 90 on a typical installation: an automation or a
+dashboard that reads one of them needs the new `time.` id. The hot water tank's schedule used the same names as the
 first heating circuit's and was dropped; it is now `time.xcc_tuv1_us_*`.
 
 #### **Percentages are no longer "power factor"**
 A sensor with unit `%` got the device class `power_factor`. It now has none.
-Statistics are unaffected.
+Statistics are unaffected. A sensor's name no longer decides its device class
+when the controller states a unit, or when the value is a text or a time.
 
 #### **Shared values moved to the controller device**
 Outdoor temperature, controller time, error code and unit name are on every

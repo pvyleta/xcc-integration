@@ -211,8 +211,12 @@ class XCCSensor(XCCEntity, SensorEntity):
                 ha_unit,
                 device_class,
             )
-        else:
-            # Fallback: Try to determine device class from field name patterns
+        elif ha_unit is None and is_numeric_register(
+            raw_attributes.get("internal_name"), entity_config.get("data_type")
+        ):
+            # Fallback for a number without a unit: field name patterns. With
+            # a unit the unit decides ("%" on a *VYKON* prop is no power), and
+            # a text or time register has no device class whatever its name.
             field_name_lower = entity_id.lower()
             if "temp" in field_name_lower or "teplota" in field_name_lower:
                 device_class = SensorDeviceClass.TEMPERATURE
@@ -237,7 +241,10 @@ class XCCSensor(XCCEntity, SensorEntity):
         self._scale = register_scale(entity_config)
 
         # A mapped device class decides; otherwise the register type does.
-        if device_class in STATE_CLASS_MAPPING:
+        if data_types & {"datetime", "date", "time", "string"}:
+            device_class = None
+            state_class = None
+        elif device_class in STATE_CLASS_MAPPING:
             state_class = STATE_CLASS_MAPPING[device_class]
         elif is_numeric_register(
             raw_attributes.get("internal_name"), entity_config.get("data_type")

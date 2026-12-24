@@ -97,3 +97,12 @@ def test_a_page_is_read_when_one_of_its_blocks_shows():
     assert pages.pages_to_read(blocks, values) == ["A1.XML", "A2.XML"]
     values["TO-NATOP-REZIM"] = "1"  # every condition of a block must hold
     assert pages.pages_to_read(blocks, values) == ["A1.XML"]
+
+
+def test_a_block_on_a_value_nobody_has_read_is_probed():
+    own = pages.Block("AKU1.XML", (("VARIANTAAKUMULACE", "1"),))
+    two = pages.Block("FVE2.XML", (("MZ-POVOLENI", "1"), ("FVE-ENABLED", "1")))
+    assert pages.pages_to_probe([own, two], {}) == ["AKU1.XML", "FVE2.XML"]
+    # A known condition that fails settles it: no read for the unknown one.
+    assert pages.pages_to_probe([own, two], {"FVE-ENABLED": "0"}) == ["AKU1.XML"]
+    assert pages.pages_to_probe([own], {"VARIANTAAKUMULACE": "0"}) == []

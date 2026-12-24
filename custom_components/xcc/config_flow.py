@@ -278,7 +278,8 @@ class XCCOptionsFlowHandler(OptionsFlow):
         the entity registry on the next reload and clears the flag. The page
         choice is stored as the differences from the controller's own verdict
         (``pages.selection_overrides``), so a circuit enabled on the
-        controller later is picked up without coming back here.
+        controller later is picked up at the next reload without coming back
+        here.
         """
         entry = self.config_entry
         coordinator = self.hass.data.get(DOMAIN, {}).get(entry.entry_id)
@@ -286,7 +287,9 @@ class XCCOptionsFlowHandler(OptionsFlow):
         if user_input is not None:
             options = dict(user_input)
             chosen = options.pop(CONF_PAGES, None)
-            for key in (CONF_ENABLED_PAGES, CONF_DISABLED_PAGES):
+            # CONF_CLEAN_UP_ENTITIES too: a cleanup put off by an incomplete
+            # poll must survive an unrelated visit to Configure.
+            for key in (CONF_ENABLED_PAGES, CONF_DISABLED_PAGES, CONF_CLEAN_UP_ENTITIES):
                 if key in entry.options:
                     options[key] = entry.options[key]
             if chosen is not None:

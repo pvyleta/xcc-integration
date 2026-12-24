@@ -52,6 +52,7 @@ from .pages import (
     Block,
     MenuPage,
     blocks_of,
+    pages_to_probe,
     pages_to_read,
     parse_menu,
     selected_pages,
@@ -124,6 +125,7 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
         self._blocks: list[Block] = []  # conditions qualified per data page
         self._absent_pages: set[str] = set()  # data pages answering 404
         self._values: dict[str, str] = {}  # prop -> value, as last read
+        self._probed_pages: set[str] = set()  # read once to learn a condition
         self.device_names: dict[str, tuple[str, str]] = {}  # device key -> (cs, en)
 
         self._update_lock = asyncio.Lock()  # Prevent concurrent updates
@@ -287,12 +289,17 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
             # Read what the controller would show. A block's visibility hangs
             # on values of its own menu page, so the first poll needs a second
             # round for the pages the first one reveals; later polls know.
+            # When nothing is left to read, a page whose block hangs on a
+            # value no page has given yet is read once per coordinator to
+            # learn it (pages_to_probe); it counts as data only if a later
+            # round shows it.
             loop = asyncio.get_running_loop()
             deadline = loop.time() + DEFAULT_POLL_TIMEOUT
             data_pages: list[str] = []
             pages_data: dict[str, str] = {}
             parsed: dict[str, list[dict[str, Any]]] = {}
-            for _round in range(3):
+            probe_parsed: dict[str, list[dict[str, Any]]] = {}
+            for _round in range(6):
                 wanted = [
                     page
                     for page in ordered_unique_pages(
@@ -302,8 +309,38 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
                 ]
                 if _round == 0 and self.system_faults.definitions:
                     wanted.append("DIAG1.XML")
+                wanted = [p for p in wanted if p not in probe_parsed]
                 if not wanted:
-                    break
+                    probes = [
+                        page
+                        for page in pages_to_probe(self._blocks, self._values)
+                        if page not in pages_data
+                        and page not in probe_parsed
+                        and page not in self._absent_pages
+                        and page not in self._probed_pages
+                    ]
+                    if not probes:
+                        break
+                    fetched = await client.fetch_pages(
+                        probes,
+                        page_timeout=DEFAULT_TIMEOUT,
+                        total_timeout=max(deadline - loop.time(), 0),
+                    )
+                    for page_name, xml_content in fetched.items():
+                        if xml_content == PAGE_NOT_FOUND:
+                            self._absent_pages.add(page_name)
+                        elif not xml_content.startswith("Error:"):
+                            # A failed probe is tried again at the next poll.
+                            self._probed_pages.add(page_name)
+                            probe_parsed[page_name] = parse_xml_entities(
+                                xml_content, page_name
+                            )
+                            for entity in probe_parsed[page_name]:
+                                self._values.setdefault(
+                                    entity["attributes"]["field_name"],
+                                    entity["state"],
+                                )
+                    continue
                 data_pages.extend(wanted)
                 _LOGGER.debug("Fetching %d XCC data pages: %s", len(wanted), wanted)
                 fetched = await client.fetch_pages(
@@ -333,6 +370,13 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
                             self._values[entity["attributes"]["field_name"]] = entity[
                                 "state"
                             ]
+
+            # A probed page the values now show is data like any other.
+            for page_name in pages_to_read(self._blocks, self._values):
+                if page_name in probe_parsed and page_name not in parsed:
+                    parsed[page_name] = probe_parsed[page_name]
+                    pages_data[page_name] = "probed"
+                    data_pages.append(page_name)
 
             # The first entity per prop wins (process_entities): in page order,
             # not in the order the rounds happened to read them.

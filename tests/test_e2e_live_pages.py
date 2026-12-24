@@ -96,8 +96,14 @@ async def _press_or_set(hass, client, service: str, entity_id: str, **data):
 # --- Which pages are read -----------------------------------------------------
 async def test_reads_the_pages_the_controller_shows(hass, xcc_setup):
     entry, coordinator, client = await xcc_setup()
-    assert _data_pages(client) == PAGES_READ
+    # FVE3.XML: read once, to learn a value one of its blocks hangs on.
+    assert _data_pages(client) == PAGES_READ | {"FVE3.XML"}
+    assert {m["page"] for m in coordinator.entities.values()} == PAGES_READ - {"DIAG1.XML"}
     assert coordinator.last_missing_pages == []
+    client.requests.clear()
+    coordinator._last_update_time = 0
+    await coordinator.async_refresh()
+    assert _data_pages(client) == PAGES_READ
     # No page is asked for twice in a poll.
     gets = [r.page for r in client.requests if r.page.endswith(".XML")]
     assert len(gets) == len(set(gets))
@@ -361,3 +367,132 @@ async def test_sanitation_has_run_and_stop(hass, xcc_setup):
         assert [(page, set(data), list(data.values())) for page, data in posts] == [
             ("TUV11.XML", register, [value])
         ]
+
+
+# --- Review findings ----------------------------------------------------------
+async def test_page_whose_only_block_hangs_on_its_own_value(
+    hass, xcc_setup, monkeypatch
+):
+    """aku.xml: one block, shown when VARIANTAAKUMULACE is 1, a prop only AKU1.XML has."""
+    real_fetch = FakeClient.fetch_page
+
+    async def fetch_page(self, page):
+        text = await real_fetch(self, page)
+        if page == "AKU1.XML":
+            head, sep, tail = text.partition('P="VARIANTAAKUMULACE"')
+            assert sep
+            text = head + sep + tail.replace('VALUE="0"', 'VALUE="1"', 1)
+        return text
+
+    monkeypatch.setattr(FakeClient, "fetch_page", fetch_page)
+    entry, coordinator, client = await xcc_setup(options={"enabled_pages": ["aku.xml"]})
+    assert [m for m in coordinator.entities.values() if m["page"] == "AKU1.XML"]
+    assert coordinator.last_missing_pages == []
+    # Once shown it is polled like any page, once per poll.
+    client.requests.clear()
+    coordinator._last_update_time = 0
+    await coordinator.async_refresh()
+    assert [r.page for r in client.requests].count("AKU1.XML") == 1
+
+
+async def test_hidden_page_is_probed_once_not_every_poll(hass, xcc_setup):
+    entry, coordinator, client = await xcc_setup(options={"enabled_pages": ["aku.xml"]})
+    assert [r.page for r in client.requests].count("AKU1.XML") == 1
+    assert not [m for m in coordinator.entities.values() if m["page"] == "AKU1.XML"]
+    client.requests.clear()
+    coordinator._last_update_time = 0
+    await coordinator.async_refresh()
+    assert "AKU1.XML" not in _data_pages(client)
+
+
+async def test_every_page_ticked_sets_up_cleanly(hass, xcc_setup, caplog):
+    form_pages = [
+        p.name for p in LIVE_SAMPLE_DATA.glob("*.xml") if p.name != "main.xml"
+    ]
+    entry, coordinator, _ = await xcc_setup()
+    every = [p.url for p in coordinator.menu]
+    await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert len(every) > len(form_pages) / 2
+
+    caplog.clear()
+    hass.config_entries.async_update_entry(entry, options={"enabled_pages": every})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    entry, coordinator, _ = running(hass, entry)
+    assert len(coordinator.entities) > 2000
+
+    problems = [
+        r.getMessage()[:160] for r in caplog.records
+        if r.levelname in ("ERROR", "CRITICAL")
+        or "is not a valid unit" in r.getMessage()
+        or "non-numeric" in r.getMessage()
+    ]
+    assert not problems[:5], len(problems)
+    broken = [
+        e.entity_id for e in registry_entries(hass, entry)
+        if e.disabled_by is None and hass.states.get(e.entity_id) is None
+    ]
+    assert not broken[:5], len(broken)
+
+
+async def test_no_percent_sensor_has_a_device_class(hass, xcc_setup):
+    entry, _, _ = await xcc_setup()
+    wrong = [
+        s.entity_id for s in hass.states.async_all("sensor")
+        if s.attributes.get("unit_of_measurement") == "%"
+        and s.attributes.get("device_class")
+    ]
+    assert not wrong
+    assert hass.states.get("sensor.xcc_svykon").attributes["unit_of_measurement"] == "%"
+
+
+async def test_put_off_cleanup_survives_another_visit_to_configure(
+    hass, xcc_setup, monkeypatch
+):
+    down = set()
+    real_fetch = FakeClient.fetch_page
+
+    async def fetch_page(self, page):
+        if page in down:
+            raise Exception(f"Failed to fetch {page}: 500")
+        return await real_fetch(self, page)
+
+    monkeypatch.setattr(FakeClient, "fetch_page", fetch_page)
+    entry, coordinator, _ = await xcc_setup()
+    aux = {
+        e.entity_id for e in registry_entries(hass, entry)
+        if (coordinator.entities.get(xcc_id(e)) or {}).get("page") == "BIV1.XML"
+    }
+    assert aux
+
+    async def configure(**changes):
+        form = await hass.config_entries.options.async_init(entry.entry_id)
+        ticked = next(k for k in form["data_schema"].schema if k == "pages").default()
+        data = {"scan_interval": 120, "language": "english", "pages": ticked}
+        untick = changes.pop("untick", None)
+        data.update(changes)
+        data["pages"] = [p for p in ticked if p != untick]
+        await hass.config_entries.options.async_configure(form["flow_id"], data)
+        await hass.async_block_till_done()
+
+    down.add("TUV11.XML")
+    await configure(untick="biv.xml")
+    assert entry.options.get("clean_up_entities") is True  # poll incomplete
+    assert aux <= _ids(hass, entry)
+
+    await configure(scan_interval=90)
+    assert entry.options.get("clean_up_entities") is True
+
+    down.clear()
+    await configure(scan_interval=120)
+    assert "clean_up_entities" not in entry.options
+    # Some of the page's values are on other pages too and stay, read there.
+    left = aux & _ids(hass, entry)
+    assert len(left) < len(aux) / 2
+    entities = running(hass, entry).coordinator.entities
+    assert all(
+        entities[xcc_id(e)]["page"] != "BIV1.XML"
+        for e in registry_entries(hass, entry)
+        if e.entity_id in left
+    )
