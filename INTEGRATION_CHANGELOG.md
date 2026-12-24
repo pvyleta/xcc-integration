@@ -2,6 +2,69 @@
 
 All notable changes to the XCC Heat Pump Controller Home Assistant integration.
 
+## [2.1.0] - unreleased
+
+### ⚠️ Changed entities
+
+#### **Only pages the controller uses are read**
+The integration now reads the controller's own menu (`main.xml`): a page is
+read when the controller reports it in use, and inside a page only the blocks
+its web interface shows. Until 2.0 every page with an icon was read, so an
+installation without a pool still had about 160 pool entities. On upgrade the
+entities of pages that are no longer read are removed once, after the first
+complete poll. Nothing is lost for good: tick the page under **Configure** and
+its entities return under the same entity IDs.
+
+A setting that is hidden on the controller is hidden here too. Its entities
+appear by themselves, without a reload, once the controller shows the block.
+
+#### **Schedules and clock times are `time` entities**
+Weekly schedules (heating circuit attenuation, hot water, circulation and
+others) and other hh:mm settings were read-only text sensors
+(`sensor.xcc_us_mon_ton1`). They are now settable `time` entities
+(`time.xcc_us_mon_ton1`), named by day and slot. The old sensor entities are
+removed on upgrade. The hot water tank's schedule used the same names as the
+first heating circuit's and was dropped; it is now `time.xcc_tuv1_us_*`.
+
+#### **Percentages are no longer "power factor"**
+A sensor with unit `%` got the device class `power_factor`. It now has none.
+Statistics are unaffected.
+
+#### **Shared values moved to the controller device**
+Outdoor temperature, controller time, error code and unit name are on every
+page; they showed up under whichever device was read first. They are now on
+the main controller device. Entity IDs are unchanged.
+
+### ✨ New
+
+- **Choose the pages to read**, at setup and under Configure. The pages the
+  controller reports in use are ticked. The choice is stored as differences
+  from the controller's verdict, so a circuit enabled on the controller later
+  is picked up after a reload.
+- **Any page of the controller can be read**, not only the eight the
+  integration knew: pool, solar, ventilation, blinds and the rest get a
+  device named after their menu entry.
+- **Heating curve**: the twelve points are named by number and by column
+  (`Equithermal 3 - Outside temp.`, `... - Water temp.`) instead of twelve
+  times "Curve shift", and the curve page is read for every circuit.
+- **One button per value** where the controller has several on one register:
+  hot water sanitation has `Run` and now also `Stop`
+  (`button.xcc_main_priorizatorspotreby_prituv_sanitace_0`).
+- **Language can be changed under Configure.** Entity IDs do not change;
+  names and select options do.
+- `tools/capture_pages.py`: a read-only capture of every page of a
+  controller, for bug reports and test fixtures.
+
+### 🐛 Bug Fixes
+
+- A page that failed during the first poll got no entities until the
+  integration was reloaded. Entities are now added whenever a poll first
+  brings their page.
+- A page the controller does not have (HTTP 404) is no longer reported as a
+  failed read on every poll.
+- Spot price values on the circuit pages were duplicated for every circuit
+  above the first.
+
 ## [2.0.0] - 2026-12-23
 
 ### ⚠️ Breaking changes
