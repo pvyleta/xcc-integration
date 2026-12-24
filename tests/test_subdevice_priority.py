@@ -122,26 +122,3 @@ def test_blokyspotreby_ok_routed_to_binary_sensors():
             if d.get("prop", "").startswith("BLOKYSPOTREBY") and d["prop"].endswith("-OK")
         }
         assert not leaked, f"{bucket} bucket leaked {leaked}"
-
-
-def test_priority_matches_coordinator_device_configs():
-    """Every device key in ``_DEVICE_PRIORITY`` has matching sub-device info.
-
-    Loaded only when Home Assistant is importable; the priority list is the
-    source of truth, the coordinator's ``device_configs`` must keep up.
-    """
-    pytest.importorskip("homeassistant")
-    from custom_components.xcc.const import LANGUAGE_CZECH, LANGUAGE_ENGLISH
-
-    # Reproduce ``_init_device_info``'s body without instantiating the
-    # coordinator (which needs a running HA instance).
-    import inspect
-    from custom_components.xcc.coordinator import XCCDataUpdateCoordinator
-
-    src = inspect.getsource(XCCDataUpdateCoordinator._init_device_info)
-    for lang in (LANGUAGE_ENGLISH, LANGUAGE_CZECH):
-        for key in _DEVICE_PRIORITY:
-            assert f'"{key}":' in src, (
-                f"_init_device_info is missing a sub-device entry for "
-                f"priority key {key!r} (language={lang})"
-            )

@@ -18,7 +18,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import XCCDataUpdateCoordinator
-from .entity import XCCEntity
+from .entity import XCCEntity, async_add_discovered
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -28,35 +28,20 @@ async def async_setup_entry(
     config_entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up XCC binary sensor entities from a config entry."""
+    """Set up XCC binary sensor entities, now and as later polls bring new pages."""
     coordinator: XCCDataUpdateCoordinator = hass.data[DOMAIN][config_entry.entry_id]
 
-    # Get all binary sensor entities from coordinator
-    sensors = coordinator.get_entities_by_type("binary_sensor")
+    # Always present: data gathering health and the controller's own faults.
+    async_add_entities(
+        [XCCDataIncompleteBinarySensor(coordinator), XCCSystemFaultBinarySensor(coordinator)]
+    )
 
-    entities = []
-    for entity_id, entity_data in sensors.items():
-        try:
-            entity = XCCBinarySensor(coordinator, entity_data)
-            entities.append(entity)
-            _LOGGER.debug("Created binary sensor entity: %s", entity_id)
-        except Exception as err:
-            _LOGGER.error("Error creating binary sensor entity %s: %s", entity_id, err)
+    def candidates() -> dict[str, dict[str, Any]]:
+        return coordinator.get_entities_by_type("binary_sensor")
 
-    # Always-present diagnostic: fires when the controller keeps dropping data
-    # pages (or the update keeps failing) for several consecutive polls, so a
-    # stuck/partial integration surfaces instead of silently going stale. Wrapped
-    # like the loop above so a construction error can't abort the whole platform.
-    try:
-        entities.append(XCCDataIncompleteBinarySensor(coordinator))
-    except Exception as err:
-        _LOGGER.error("Error creating XCC data-incomplete diagnostic sensor: %s", err)
-
-    entities.append(XCCSystemFaultBinarySensor(coordinator))
-
-    if entities:
-        async_add_entities(entities)
-        _LOGGER.info("Added %d XCC binary sensor entities", len(entities))
+    async_add_discovered(
+        coordinator, config_entry, async_add_entities, candidates, XCCBinarySensor
+    )
 
 
 class XCCSystemFaultBinarySensor(CoordinatorEntity[XCCDataUpdateCoordinator], BinarySensorEntity):

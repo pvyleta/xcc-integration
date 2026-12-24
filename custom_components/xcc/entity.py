@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from typing import Any
 
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.entity import Entity
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import EntityDescription
@@ -20,6 +24,51 @@ from .entity_helpers import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def async_add_discovered(
+    coordinator: XCCDataUpdateCoordinator,
+    entry: ConfigEntry,
+    async_add_entities: AddEntitiesCallback,
+    candidates: Callable[[], dict[str, dict[str, Any]]],
+    build: Callable[[XCCDataUpdateCoordinator, dict[str, Any]], Entity],
+) -> None:
+    """Add a platform's entities now, and the new ones after every later poll.
+
+    ``candidates`` maps the ``xcc_*`` id of each entity the platform owns to
+    the data its class is built from. A page the controller did not answer
+    during setup brings its entities with the first poll that reads it; before
+    2.1 they were missing until the entry was reloaded.
+    """
+    added: set[str] = set()
+
+    @callback
+    def add_new() -> None:
+        if not coordinator.data:
+            return
+        new = []
+        for entity_id, entity_data in candidates().items():
+            if entity_id in added:
+                continue
+            added.add(entity_id)
+            try:
+                new.append(build(coordinator, entity_data))
+            except Exception:  # one bad entity must not cost the platform
+                _LOGGER.exception("Cannot create XCC entity %s", entity_id)
+        if new:
+            async_add_entities(new)
+            _LOGGER.debug("Added %d XCC %s entities", len(new), build.__name__)
+
+    add_new()
+    entry.async_on_unload(coordinator.async_add_listener(add_new))
+
+
+def is_writable_of_type(
+    coordinator: XCCDataUpdateCoordinator, entity_data: dict[str, Any], entity_type: str
+) -> bool:
+    """True when the descriptor makes ``entity_data`` a writable ``entity_type``."""
+    prop = entity_data.get("prop", "").upper()
+    return coordinator.get_entity_type(prop) == entity_type and coordinator.is_writable(prop)
 
 
 class XCCEntity(CoordinatorEntity[XCCDataUpdateCoordinator]):

@@ -21,18 +21,17 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import (
-    CONF_LANGUAGE,
     DEFAULT_LANGUAGE,
+    DEFAULT_MENU_PAGES,
     DEFAULT_MISSING_PAGE_ALERT_POLLS,
     DEFAULT_POLL_TIMEOUT,
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_TIMEOUT,
     DESCRIPTOR_OVERRIDES,
+    MAIN_DEVICE,
     ENGLISH_NAME_OVERRIDES,
     DOMAIN,
     LANGUAGE_ENGLISH,
-    XCC_DATA_PAGES,
-    XCC_DESCRIPTOR_PAGES,
 )
 from .entity_helpers import (
     circuit_page_name,
@@ -41,10 +40,23 @@ from .entity_helpers import (
     lookup_with_normalized_fallback,
     missing_data_pages,
     next_gather_health,
+    configured_language,
+    device_key_of_page,
     configured_scan_interval,
     normalize_property_name,
     process_entities as _process_entities_core,
     qualify_circuit_name,
+)
+from .pages import (
+    UNLISTED_PAGES,
+    Block,
+    MenuPage,
+    blocks_of,
+    pages_to_probe,
+    pages_to_read,
+    parse_menu,
+    selected_pages,
+    unlisted_pages,
 )
 from .value_writer import format_register_value, resolve_write_target
 from .system_faults import FaultTracker, fault_definitions
@@ -70,7 +82,9 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
         self.password = entry.data[CONF_PASSWORD]
 
         # Set language preference from config or default
-        self.language = entry.data.get(CONF_LANGUAGE, DEFAULT_LANGUAGE)
+        self.language = configured_language(
+            entry.data, entry.options, DEFAULT_LANGUAGE
+        )
 
         # Set update interval from config or default
         scan_interval = configured_scan_interval(
@@ -94,7 +108,6 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
         self._client = None  # Persistent XCC client for session reuse
         self.descriptor_parser = None  # Parser for entity type detection
         self.entity_configs = {}  # Cached entity configurations
-        self._descriptors_loaded = False  # Track if descriptors have been loaded
         self.system_faults = FaultTracker()
         self._fault_definition_attempts = 0
 
@@ -105,10 +118,15 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
         # history attached to existing entity_ids is preserved by default.
         self.regenerate_entity_ids: bool = False
 
-        # Page discovery attributes
-        self._pages_discovered = False
-        self._discovered_descriptor_pages = []
-        self._discovered_data_pages = []
+        # The controller's menu and what is read from it (see pages.py).
+        self.menu: list[MenuPage] = []
+        self._menu_loaded = False
+        self._descriptor_xml: dict[str, str] = {}  # descriptor page -> XML
+        self._blocks: list[Block] = []  # conditions qualified per data page
+        self._absent_pages: set[str] = set()  # data pages answering 404
+        self._values: dict[str, str] = {}  # prop -> value, as last read
+        self._probed_pages: set[str] = set()  # read once to learn a condition
+        self.device_names: dict[str, tuple[str, str]] = {}  # device key -> (cs, en)
 
         self._update_lock = asyncio.Lock()  # Prevent concurrent updates
         self._last_update_time = 0  # Track last update time
@@ -211,7 +229,13 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
 
         try:
             # Import XCC client here to avoid import issues
-            from .xcc_client import XCCAuthError, XCCClient, parse_xml_entities
+            from .xcc_client import (
+                PAGE_NOT_FOUND,
+                XCCAuthError,
+                XCCClient,
+                ordered_unique_pages,
+                parse_xml_entities,
+            )
 
             # Create or reuse persistent client for session management
             if self._client is None:
@@ -239,13 +263,11 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
 
             client = self._client
 
-            # Discover pages on first run
-            if not self._pages_discovered:
-                await self._discover_pages(client)
-
-            # Load descriptors on first run to determine entity types
-            if not self._descriptors_loaded:
-                await self._load_descriptors(client)
+            # First run: the menu, then the descriptor of every page read.
+            # Nothing is polled before all of them are in: an entity created
+            # without its descriptor would get the wrong type and device.
+            if not self._menu_loaded:
+                await self._load_pages(client)
 
             # Diagnostics stay separate from generic discovery: no reset controls.
             self.system_faults.available = False
@@ -264,24 +286,106 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
                 except Exception as err:
                     _LOGGER.debug("XCC fault definitions unavailable: %s", err)
 
-            # Use discovered data pages or fall back to default
-            data_pages = self._discovered_data_pages if self._discovered_data_pages else XCC_DATA_PAGES
-            data_pages = [page for page in data_pages if page.upper() != "DIAG1.XML"]
-            if self.system_faults.definitions:
-                data_pages.append("DIAG1.XML")
+            # Read what the controller would show. A block's visibility hangs
+            # on values of its own menu page, so the first poll needs a second
+            # round for the pages the first one reveals; later polls know.
+            # When nothing is left to read, a page whose block hangs on a
+            # value no page has given yet is read once per coordinator to
+            # learn it (pages_to_probe); it counts as data only if a later
+            # round shows it.
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + DEFAULT_POLL_TIMEOUT
+            data_pages: list[str] = []
+            pages_data: dict[str, str] = {}
+            parsed: dict[str, list[dict[str, Any]]] = {}
+            probe_parsed: dict[str, list[dict[str, Any]]] = {}
+            for _round in range(6):
+                wanted = [
+                    page
+                    for page in ordered_unique_pages(
+                        pages_to_read(self._blocks, self._values)
+                    )
+                    if page not in pages_data and page not in self._absent_pages
+                ]
+                if _round == 0 and self.system_faults.definitions:
+                    wanted.append("DIAG1.XML")
+                wanted = [p for p in wanted if p not in probe_parsed]
+                if not wanted:
+                    probes = [
+                        page
+                        for page in pages_to_probe(self._blocks, self._values)
+                        if page not in pages_data
+                        and page not in probe_parsed
+                        and page not in self._absent_pages
+                        and page not in self._probed_pages
+                    ]
+                    if not probes:
+                        break
+                    fetched = await client.fetch_pages(
+                        probes,
+                        page_timeout=DEFAULT_TIMEOUT,
+                        total_timeout=max(deadline - loop.time(), 0),
+                    )
+                    for page_name, xml_content in fetched.items():
+                        if xml_content == PAGE_NOT_FOUND:
+                            self._absent_pages.add(page_name)
+                        elif not xml_content.startswith("Error:"):
+                            # A failed probe is tried again at the next poll.
+                            self._probed_pages.add(page_name)
+                            probe_parsed[page_name] = parse_xml_entities(
+                                xml_content, page_name
+                            )
+                            for entity in probe_parsed[page_name]:
+                                self._values.setdefault(
+                                    entity["attributes"]["field_name"],
+                                    entity["state"],
+                                )
+                    continue
+                data_pages.extend(wanted)
+                _LOGGER.debug("Fetching %d XCC data pages: %s", len(wanted), wanted)
+                fetched = await client.fetch_pages(
+                    wanted,
+                    page_timeout=DEFAULT_TIMEOUT,
+                    total_timeout=max(deadline - loop.time(), 0),
+                )
+                for page_name, xml_content in fetched.items():
+                    if xml_content == PAGE_NOT_FOUND:
+                        # Not a failure: the controller has no such page.
+                        _LOGGER.info(
+                            "XCC controller has no page %s; not polling it", page_name
+                        )
+                        self._absent_pages.add(page_name)
+                        data_pages.remove(page_name)
+                        continue
+                    pages_data[page_name] = xml_content
+                    if page_name == "DIAG1.XML":
+                        self._update_faults(xml_content)
+                    elif xml_content.startswith("Error:"):
+                        _LOGGER.warning(
+                            "Error fetching page %s: %s", page_name, xml_content
+                        )
+                    else:
+                        parsed[page_name] = parse_xml_entities(xml_content, page_name)
+                        for entity in parsed[page_name]:
+                            self._values[entity["attributes"]["field_name"]] = entity[
+                                "state"
+                            ]
 
-            # Fetch only data pages (not descriptors)
-            _LOGGER.debug(
-                "Fetching %d XCC data pages: %s", len(data_pages), data_pages
-            )
-            _LOGGER.debug(
-                "Update triggered by: %s", getattr(self, "_update_source", "unknown")
-            )
-            pages_data = await client.fetch_pages(
-                data_pages,
-                page_timeout=DEFAULT_TIMEOUT,
-                total_timeout=DEFAULT_POLL_TIMEOUT,
-            )
+            # A probed page the values now show is data like any other.
+            for page_name in pages_to_read(self._blocks, self._values):
+                if page_name in probe_parsed and page_name not in parsed:
+                    parsed[page_name] = probe_parsed[page_name]
+                    pages_data[page_name] = "probed"
+                    data_pages.append(page_name)
+
+            # The first entity per prop wins (process_entities): in page order,
+            # not in the order the rounds happened to read them.
+            all_entities = [
+                entity
+                for page_name in ordered_unique_pages(list(parsed))
+                for entity in parsed[page_name]
+            ]
+
             missing_pages = missing_data_pages(data_pages, pages_data)
             # Per-page timeouts never raise, so an unreachable controller would
             # otherwise "succeed" with no entities instead of going unavailable.
@@ -289,36 +393,11 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
                 raise UpdateFailed(
                     f"no data page fetched ({len(missing_pages)} failed)"
                 )
-            _LOGGER.debug(
-                "Successfully fetched %d pages from XCC controller", len(pages_data)
-            )
-
-            # Parse entities from all pages
-            all_entities = []
-            page_counts = []
-            for page_name, xml_content in pages_data.items():
-                if page_name.upper() == "DIAG1.XML":
-                    try:
-                        changes = self.system_faults.update(xml_content)
-                    except Exception as err:
-                        _LOGGER.debug("XCC system fault snapshot unavailable: %s", err)
-                    else:
-                        for code, label, active in changes:
-                            # Warning level preserves both edges at HA's default level.
-                            _LOGGER.warning("XCC system fault %s: %s (%s)",
-                                            "ACTIVE" if active else "CLEARED", label, code)
-                    continue
-                if not xml_content.startswith("Error:"):
-                    entities = parse_xml_entities(xml_content, page_name)
-                    page_counts.append(f"{page_name}:{len(entities)}")
-                    all_entities.extend(entities)
-                else:
-                    _LOGGER.warning(
-                        "Error fetching page %s: %s", page_name, xml_content
-                    )
 
             # Log consolidated parsing results
-            _LOGGER.debug("📄 Parsed %d entities from %d pages: %s", len(all_entities), len(page_counts), ", ".join(page_counts))
+            _LOGGER.debug(
+                "Parsed %d entities from %d pages", len(all_entities), len(pages_data)
+            )
             processed_data = self._process_entities(all_entities)
 
             # Record data-gathering health: which expected data pages failed to
@@ -377,6 +456,20 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
             raise UpdateFailed(
                 f"Error communicating with XCC controller: {err}"
             ) from err
+
+    def _update_faults(self, xml_content: str) -> None:
+        """Fold DIAG1.XML into the fault tracker; both edges go to the log."""
+        try:
+            changes = self.system_faults.update(xml_content)
+        except Exception as err:
+            _LOGGER.debug("XCC system fault snapshot unavailable: %s", err)
+            return
+        for code, label, active in changes:
+            # Warning level preserves both edges at HA's default level.
+            _LOGGER.warning(
+                "XCC system fault %s: %s (%s)",
+                "ACTIVE" if active else "CLEARED", label, code,
+            )
 
     def _process_entities(self, entities: list[dict[str, Any]]) -> dict[str, Any]:
         """Process raw entities into organized data structure with priority-based device assignment.
@@ -551,13 +644,26 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
             return self.device_info
 
         device_name = entity_data.get("device")
-        if device_name and hasattr(self, 'sub_device_info') and device_name in self.sub_device_info:
-            return self.sub_device_info[device_name]
-
-        # Fallback to main device
-        return self.device_info
-
-
+        if (
+            not device_name
+            or device_name == MAIN_DEVICE
+            or not hasattr(self, "sub_device_info")
+        ):
+            return self.device_info
+        if device_name not in self.sub_device_info:
+            # A page of no built-in device (ventilation, meters, ...): its own
+            # device, named as the controller's menu names the page.
+            czech, english = self.device_names.get(device_name, ("", ""))
+            name = (english if self.language == LANGUAGE_ENGLISH else czech) or czech
+            self.sub_device_info[device_name] = {
+                "identifiers": {(DOMAIN, f"{self.ip_address}_{device_name}")},
+                "name": name or english or device_name.title(),
+                "manufacturer": "XCC",
+                "model": device_name,
+                "configuration_url": f"http://{self.ip_address}",
+                **self._parent_device_link(),
+            }
+        return self.sub_device_info[device_name]
 
     async def async_force_update(self) -> None:
         """Force an immediate update of all entity values."""
@@ -623,200 +729,92 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
             finally:
                 self._client = None
 
-    async def _discover_pages(self, client) -> None:
-        """Discover active pages and their data pages automatically."""
+    async def _load_pages(self, client) -> None:
+        """Read the menu and the descriptors of the selected pages.
+
+        Raises when a page cannot be read for a reason that may pass (timeout,
+        HTTP 500): the caller reports the poll as failed and the next one, or
+        Home Assistant's setup retry, starts over. A page the controller does
+        not have (HTTP 404) is left out.
+        """
+        from .descriptor_parser import XCCDescriptorParser
+        from .xcc_client import XCCPageNotFound, qualify_page_prop
+
         try:
-            _LOGGER.info("Starting automatic page discovery for XCC controller %s", self.ip_address)
-
-            # Use the auto-discovery functionality
-            descriptor_pages, data_pages = await client.auto_discover_all_pages()
-
-            if descriptor_pages and data_pages:
-                self._discovered_descriptor_pages = descriptor_pages
-                self._discovered_data_pages = data_pages
-
-                _LOGGER.info(
-                    "Page discovery successful: %d descriptor pages, %d data pages",
-                    len(descriptor_pages), len(data_pages)
-                )
-                _LOGGER.info("Discovered descriptor pages: %s", descriptor_pages)
-                _LOGGER.info("Discovered data pages: %s", data_pages)
-
-                # Check for additional pages that might not be in main.xml discovery
-                await self._check_additional_pages(client)
-            else:
-                _LOGGER.warning("Page discovery returned no pages, using defaults")
-                from .const import XCC_DESCRIPTOR_PAGES, XCC_DATA_PAGES
-                self._discovered_descriptor_pages = XCC_DESCRIPTOR_PAGES
-                self._discovered_data_pages = XCC_DATA_PAGES
-
-            self._pages_discovered = True
-
-        except Exception as err:
-            _LOGGER.error("Failed to discover pages: %s", err)
-            _LOGGER.info("Falling back to default page configuration")
-            from .const import XCC_DESCRIPTOR_PAGES, XCC_DATA_PAGES
-            self._discovered_descriptor_pages = XCC_DESCRIPTOR_PAGES
-            self._discovered_data_pages = XCC_DATA_PAGES
-            self._pages_discovered = True  # Don't retry on every update
-
-    async def _check_additional_pages(self, client) -> None:
-        """Check for additional pages that might not be discovered automatically."""
-        try:
-            _LOGGER.debug("Checking for additional pages not found in main.xml discovery")
-
-            # Additional pages not discoverable from main.xml: each descriptor
-            # maps to the data page(s) that carry its live values. Most span a
-            # single data page; nast.xml spans three (NAST1/2/3.XML — one per
-            # <block data="NASTn">). NAST.XML is NOT a data page: the controller
-            # echoes the descriptor back for it, so it never yields any values.
-            additional_pages = [
-                ("nast.xml", ["NAST1.XML", "NAST2.XML", "NAST3.XML"], "Heat pump settings"),
-                ("fveinv.xml", ["FVEINV10.XML"], "PV Inverter details"),
-                ("fvesoc.xml", ["FVESOC1.XML"], "PV battery SOC curve"),
+            menu = parse_menu(await client.fetch_page("main.xml"))
+        except XCCPageNotFound:
+            menu = []
+        if not menu:
+            _LOGGER.warning(
+                "XCC controller %s lists no pages in main.xml; reading the "
+                "default set",
+                self.ip_address,
+            )
+            menu = [
+                MenuPage(url=url, name="", name_en="", in_use=True)
+                for url in DEFAULT_MENU_PAGES
             ]
+        menu += unlisted_pages(menu)
 
-            # Data-only pages: these have no paired descriptor XML and are probed directly.
-            # STATUS.XML is not referenced from main.xml; it is rendered via a JS button
-            # on the main page using TRANSF.XSL. Its field labels live in TRANSF.XSL and
-            # are captured in STATUS_XML_DESCRIPTOR rather than a descriptor XML file.
-            additional_data_only_pages = [
-                ("STATUS.XML", "Main-page status summary"),
-            ]
+        # The unlisted pages are tried even when not selected, so that the
+        # page choice in Configure offers only the ones that exist. An empty
+        # string marks a page the controller does not have; what an earlier,
+        # failed attempt has read is kept.
+        chosen = selected_pages(menu, self.entry.options)
+        for page in menu:
+            if page.descriptor in self._descriptor_xml:
+                continue
+            if page not in chosen and page.url not in UNLISTED_PAGES:
+                continue
+            try:
+                xml = await client.fetch_page(page.descriptor)
+            except XCCPageNotFound:
+                _LOGGER.debug("XCC controller has no page %s", page.url)
+                xml = ""
+            self._descriptor_xml[page.descriptor] = xml
+            await asyncio.sleep(0.1)
+        menu = [p for p in menu if self._descriptor_xml.get(p.descriptor) != ""]
 
-            for data_page, description in additional_data_only_pages:
-                try:
-                    _LOGGER.debug("Probing data-only page %s (%s)", data_page, description)
-                    test_data = await client.fetch_page(data_page)
-                    if test_data and len(test_data) > 100 and '<LOGIN>' not in test_data:
-                        _LOGGER.info("Found data-only page: %s (%s)", data_page, description)
-                        if data_page not in self._discovered_data_pages:
-                            self._discovered_data_pages.append(data_page)
-                    else:
-                        _LOGGER.debug("Data-only page %s not accessible or empty", data_page)
-                except Exception as e:
-                    _LOGGER.debug("Error probing data-only page %s: %s", data_page, e)
-
-            for descriptor_page, data_pages, description in additional_pages:
-                try:
-                    # Test if descriptor page is accessible
-                    _LOGGER.debug("Testing accessibility of %s (%s)", descriptor_page, description)
-                    test_data = await client.fetch_page(descriptor_page)
-
-                    if test_data and len(test_data) > 100 and '<LOGIN>' not in test_data:
-                        _LOGGER.info("✅ Found additional page: %s (%s)", descriptor_page, description)
-
-                        # Add to discovered pages
-                        if descriptor_page not in self._discovered_descriptor_pages:
-                            self._discovered_descriptor_pages.append(descriptor_page)
-                            _LOGGER.info("Added %s to descriptor pages", descriptor_page)
-
-                        for data_page in data_pages:
-                            if data_page not in self._discovered_data_pages:
-                                self._discovered_data_pages.append(data_page)
-                                _LOGGER.info("Added %s to data pages", data_page)
-                    else:
-                        _LOGGER.debug("❌ Additional page %s not accessible or invalid", descriptor_page)
-
-                except asyncio.CancelledError:
-                    _LOGGER.debug("Request cancelled while testing %s", descriptor_page)
-                    continue
-                except asyncio.TimeoutError:
-                    _LOGGER.debug("Timeout while testing %s", descriptor_page)
-                    continue
-                except Exception as e:
-                    _LOGGER.debug("Error testing %s: %s", descriptor_page, e)
-                    continue
-
-        except Exception as e:
-            _LOGGER.warning("Error checking additional pages: %s", e)
-
-    async def _load_descriptors(self, client) -> None:
-        """Load descriptor files to determine entity types."""
-        try:
-            import asyncio
-
-            from .descriptor_parser import XCCDescriptorParser
-
-            _LOGGER.debug("Loading XCC descriptor files for entity type detection")
-
-            # Use discovered descriptor pages or fall back to default
-            descriptor_pages = self._discovered_descriptor_pages if self._discovered_descriptor_pages else XCC_DESCRIPTOR_PAGES
-
-            descriptor_data = {}
-            for page in descriptor_pages:
-                try:
-                    # Check if page is accessible before trying to fetch it
-                    # This prevents errors when pages like nast.xml are in constants but not discovered
-                    _LOGGER.debug("Attempting to load descriptor page: %s", page)
-                    data = await client.fetch_page(page)
-                    if data:
-                        descriptor_data[page] = data
-                        _LOGGER.debug(
-                            "Loaded descriptor %s (%d bytes)", page, len(data)
-                        )
-                    else:
-                        _LOGGER.warning("Failed to load descriptor %s", page)
-
-                    # Small delay between requests
-                    await asyncio.sleep(0.1)
-
-                except asyncio.CancelledError:
-                    _LOGGER.warning("Request cancelled while loading descriptor %s - skipping", page)
-                    continue
-                except asyncio.TimeoutError:
-                    _LOGGER.warning("Timeout while loading descriptor %s - skipping", page)
-                    continue
-                except Exception as e:
-                    _LOGGER.warning("Error loading descriptor %s: %s - skipping", page, e)
-                    continue
-
-            # Parse descriptors to determine entity types
-            if descriptor_data:
-                self.descriptor_parser = XCCDescriptorParser(ignore_visibility=True)
-                self.entity_configs = self.descriptor_parser.parse_descriptor_files(
-                    descriptor_data
+        descriptor_xml: dict[str, str] = {}
+        blocks: list[Block] = []
+        for page in selected_pages(menu, self.entry.options):
+            xml = self._descriptor_xml[page.descriptor]
+            descriptor_xml[page.descriptor] = xml
+            for block in blocks_of(page, xml):
+                # Conditions as the data page's props are named after parsing
+                # (a second circuit's TO-KONSTANTNI is OKRUH1-KONSTANTNI).
+                blocks.append(
+                    Block(
+                        block.data_page,
+                        tuple(
+                            (qualify_page_prop(prop, block.data_page), value)
+                            for prop, value in block.conditions
+                        ),
+                    )
+                )
+                self.device_names.setdefault(
+                    device_key_of_page(block.data_page), (page.name, page.name_en)
                 )
 
-                # Apply DESCRIPTOR_OVERRIDES — the single source of manual metadata edits.
-                # See const.py for the grouping (STATUS_XML_DESCRIPTOR / HIDDEN_SWITCHES /
-                # HIDDEN_BINARY_SENSORS). Every entry replaces any descriptor-derived config
-                # for that prop because the override table is curated by hand from TRANSF.XSL
-                # and field-suffix analysis, while descriptor parsing infers types from
-                # register suffixes (e.g. _BOOL_i → switch) which is wrong for read-only
-                # status outputs and incomplete for STATUS.XML (no descriptor file exists).
-                overridden = 0
-                for prop, config in DESCRIPTOR_OVERRIDES.items():
-                    if prop in self.entity_configs:
-                        overridden += 1
-                    self.entity_configs[prop] = config
+        self.descriptor_parser = XCCDescriptorParser(ignore_visibility=True)
+        configs = self.descriptor_parser.parse_descriptor_files(descriptor_xml)
+        # DESCRIPTOR_OVERRIDES is the single table of manual metadata fixes
+        # (see const.py); every entry replaces what the descriptors say.
+        configs.update(DESCRIPTOR_OVERRIDES)
+        for prop, names in ENGLISH_NAME_OVERRIDES.items():
+            if prop in configs:
+                configs[prop] = {**configs[prop], **names}
 
-                for prop, names in ENGLISH_NAME_OVERRIDES.items():
-                    if prop in self.entity_configs:
-                        self.entity_configs[prop] = {**self.entity_configs[prop], **names}
-
-                _LOGGER.info(
-                    "Loaded %d entity configurations from %d descriptor files "
-                    "(%d from DESCRIPTOR_OVERRIDES, %d overrides applied)",
-                    len(self.entity_configs),
-                    len(descriptor_data),
-                    len(DESCRIPTOR_OVERRIDES),
-                    overridden,
-                )
-
-                # Log summary by entity type
-                by_type = {}
-                for config in self.entity_configs.values():
-                    entity_type = config.get("entity_type", "unknown")
-                    by_type[entity_type] = by_type.get(entity_type, 0) + 1
-
-                _LOGGER.info("Entity types: %s", by_type)
-
-            self._descriptors_loaded = True
-
-        except Exception as err:
-            _LOGGER.error("Failed to load descriptors: %s", err)
-            self._descriptors_loaded = True  # Don't retry on every update
+        self.menu = menu
+        self.entity_configs = configs
+        self._blocks = blocks
+        self._menu_loaded = True
+        _LOGGER.info(
+            "XCC controller %s: %d menu pages selected, %d entity configurations",
+            self.ip_address,
+            len(descriptor_xml),
+            len(configs),
+        )
 
     def get_entity_type(self, prop: str) -> str:
         """Get the entity type for a given property with smart matching."""

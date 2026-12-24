@@ -25,10 +25,8 @@ _REPEATED_UNDERSCORES = re.compile(r"_+")
 
 # Heating-circuit namespacing. Mirrors xcc_client.qualify_circuit_prop, kept
 # local so this module stays dependency-free (see module docstring).
-_OKRUH_DATA_PAGE_RE = re.compile(r"^OKRUH1(\d+)\.XML$")
 _OKRUH_PROP_RE = re.compile(r"^OKRUH(\d+)-(.+)$")
 # Room-zone namespacing, mirroring xcc_client.qualify_zone_prop.
-_MZONA_DATA_PAGE_RE = re.compile(r"^MZONA1(\d+)\.XML$")
 _MZONA_PROP_RE = re.compile(r"^MZONA(\d+)-(.+)$")
 
 
@@ -219,6 +217,26 @@ def is_numeric_register(
     return bool(_NUMERIC_REGISTER_RE.search(internal_name or ""))
 
 
+_TIME_REGISTER_RE = re.compile(r"_TIME_Thh:mm$")
+
+
+def is_time_register(internal_name: str | None) -> bool:
+    """True for a register the controller reads and writes as ``hh:mm``."""
+    return bool(_TIME_REGISTER_RE.search(internal_name or ""))
+
+
+def parse_register_time(value: Any) -> tuple[int, int] | None:
+    """``"22:30"`` as ``(22, 30)``; None for anything that is no time of day.
+
+    A duration register can hold ``24:00`` or more, which no clock shows.
+    """
+    match = re.fullmatch(r"(\d{1,2}):(\d{2})", str(value or "").strip())
+    if not match:
+        return None
+    hours, minutes = int(match.group(1)), int(match.group(2))
+    return (hours, minutes) if hours < 24 and minutes < 60 else None
+
+
 def format_entity_id_suffix(prop: str) -> str:
     """Format an XCC property name into a valid Home Assistant entity-ID suffix.
 
@@ -327,6 +345,7 @@ def lookup_with_normalized_fallback(
 # pages may carry descriptor-backed props must appear in this tuple.
 # Keep in sync with ``XCCDataUpdateCoordinator._init_device_info``.
 _DEVICE_PRIORITY: tuple[str, ...] = (
+    "CONTROLLER",  # const.MAIN_DEVICE: props a descriptor pins to the controller
     "SPOT",
     "FVEINV",
     "FVE",
@@ -355,6 +374,7 @@ _BUCKET_BY_TYPE: dict[str, str] = {
     "number": "numbers",
     "select": "selects",
     "button": "buttons",
+    "time": "times",
 }
 
 
@@ -386,44 +406,34 @@ def _resolve_friendly_name(
     return qualify_circuit_name(name, prop, (page_names or {}).get(_page_name_key(prop)))
 
 
-def _normalize_page_to_device(page: str, prop: str) -> str:
-    """Map a raw XCC page name onto a logical device key."""
-    page_upper = page.upper()
-    if _OKRUH_DATA_PAGE_RE.match(page_upper):
-        # Every circuit's data page (OKRUH10/OKRUH11/OKRUH12/...) folds into the
-        # single OKRUH device. Without this the replace-chain below yields
-        # "OKRUH1"/"OKRUH12", neither of which is in _DEVICE_PRIORITY, so those
-        # circuits' entities were silently dropped. Circuit collisions are
-        # prevented by prop namespacing (see xcc_client.qualify_circuit_prop),
-        # not by the device key.
-        return "OKRUH"
-    if page_upper.startswith("MZONA"):
-        # mzona.xml + every zone's MZONA1<n>.XML fold into one device.
-        return "MZONA"
-    if page_upper.startswith("NAST"):
-        # nast.xml descriptor + the NAST1/2/3.XML data pages it spans (one per
-        # <block data="NASTn">). All fold into the single NAST device; without
-        # this NAST2.XML/NAST3.XML would normalize to "NAST2"/"NAST3" (absent
-        # from _DEVICE_PRIORITY) and their entities would be silently dropped.
-        return "NAST"
-    if page_upper == "STATUS.XML":
-        # STATUS.XML has no descriptor; its fields belong to the same logical
-        # device as STAVJED1.XML (heat-pump unit status).
+_KNOWN_DEVICES: tuple[str, ...] = (
+    "FVEINV", "FVE", "BIVTUV", "BIV", "OKRUH", "MZONA", "TUV1", "TUV2",
+    "BAZEN1", "BAZEN2", "BAZMIST", "SOLAR", "AKU", "POCASI", "STAVJED",
+    "NAST", "SPOT",
+)
+
+
+def device_key_of_page(data_page: str) -> str:
+    """Device a data page's entities belong to.
+
+    ``TUV12.XML`` is the hot water tank ``TUV1``, ``OKRUH22.XML`` the heating
+    circuits ``OKRUH``. A page of no known device is its own device, named by
+    its page without the block number: ``VZT1.XML`` is ``VZT``.
+    """
+    stem = data_page.upper().removesuffix(".XML")
+    if stem == "STATUS":
         return "STAVJED"
-    if page_upper.startswith("FVESOC"):
-        # fvesoc.xml / FVESOC1.XML carry the monthly battery SOC-curve setpoints
-        # (FVE-SOCCONFIG-SOCCURVE*). They belong to the Photovoltaics system, so
-        # group them under the existing FVE device. A bare "FVESOC" key is not in
-        # _DEVICE_PRIORITY and its entities would otherwise be silently dropped.
+    if stem.startswith("FVESOC"):
         return "FVE"
-    return (
-        page_upper
-        .replace("1.XML", "")
-        .replace("10.XML", "")
-        .replace("11.XML", "")
-        .replace("4.XML", "")
-        .replace(".XML", "")
-    )
+    for device in _KNOWN_DEVICES:  # longer names first where one prefixes another
+        if stem.startswith(device):
+            return device
+    return stem.rstrip("0123456789") or stem
+
+
+def _normalize_page_to_device(page: str, prop: str = "") -> str:
+    """Map a data page onto the device its entities belong to."""
+    return device_key_of_page(page)
 
 
 def process_entities(
@@ -465,6 +475,7 @@ def process_entities(
         "numbers": {},
         "selects": {},
         "buttons": {},
+        "times": {},
         "climates": {},
     }
     entities_list: list[dict[str, Any]] = []
@@ -491,14 +502,23 @@ def process_entities(
     for entity in entities_with_descriptors:
         prop = entity["attributes"]["field_name"]
         page = entity["attributes"].get("page", "unknown")
-        device_key = _normalize_page_to_device(page, prop)
+        # A descriptor may pin the device; otherwise the page decides.
+        device_key = own_or_twin_config(prop, entity_configs).get(
+            "device"
+        ) or _normalize_page_to_device(page, prop)
         entities_by_page.setdefault(device_key, []).append(entity)
 
     if entities_without_descriptors:
         entities_by_page["XCC_HIDDEN_SETTINGS"] = entities_without_descriptors
 
     assigned_entities: set[str] = set()
-    for device_name in _DEVICE_PRIORITY:
+    # A page of no known device is a device of its own, after the known ones.
+    device_order = [
+        *_DEVICE_PRIORITY[:-1],
+        *sorted(set(entities_by_page) - set(_DEVICE_PRIORITY)),
+        _DEVICE_PRIORITY[-1],
+    ]
+    for device_name in device_order:
         if device_name not in entities_by_page:
             continue
         for entity in entities_by_page[device_name]:
@@ -513,6 +533,13 @@ def process_entities(
                 parsed_type = entity.get("entity_type")
                 if parsed_type and parsed_type != "sensor":
                     entity_type = parsed_type
+
+            if entity_type == "time" and not is_time_register(
+                entity["attributes"].get("internal_name")
+            ):
+                # The descriptor shows hh:mm, the register holds something
+                # else: readable, but not settable as a time of day.
+                entity_type = "sensor"
 
             descriptor_config = own_or_twin_config(prop, entity_configs)
             if (
@@ -576,6 +603,41 @@ def process_entities(
             bucket = _BUCKET_BY_TYPE.get(entity_type, "sensors")
             processed_data[bucket][entity_id] = state_data
 
+            if entity_type != "button":
+                continue
+            # The other buttons on this register (see descriptor_parser): same
+            # prop, page and register, their own value, name and entity.
+            base_entity = entities_list[-1]
+            used_names = {base_entity.get("name")}
+            for other in descriptor_config.get("other_buttons") or ():
+                value = str(other["value"])
+                slug = format_entity_id_suffix(value.replace("-", "minus_"))
+                other_id = f"{entity_id}_{slug}"
+                other_config = {
+                    **descriptor_config,
+                    **{k: v for k, v in other.items() if v is not None},
+                    "other_buttons": None,
+                }
+                other_name = _resolve_friendly_name(
+                    other_config, prop, language, page_names
+                )
+                if other_name in used_names:
+                    # "Up" eight times over: the value tells them apart.
+                    other_name = f"{other_name} {value}"
+                used_names.add(other_name)
+                entities_list.append(
+                    {**base_entity, "entity_id": other_id, "name": other_name,
+                     "friendly_name": other_name}
+                )
+                entities_metadata[other_id] = {
+                    **entities_metadata[entity_id],
+                    "entity_id": other_id,
+                    "descriptor_config": other_config,
+                }
+                processed_data[bucket][other_id] = {
+                    **state_data, "entity_id": other_id, "name": other_name,
+                }
+
     processed_data["entities"] = entities_list
     return processed_data, entities_metadata
 
@@ -596,6 +658,13 @@ def configured_scan_interval(
 ) -> int:
     """Polling interval in seconds: Configure (options) wins over initial setup."""
     return options.get("scan_interval", data.get("scan_interval", default))
+
+
+def configured_language(
+    data: dict[str, Any], options: dict[str, Any], default: str
+) -> str:
+    """Language of names and select options: Configure wins over initial setup."""
+    return options.get("language") or data.get("language") or default
 
 
 def missing_data_pages(

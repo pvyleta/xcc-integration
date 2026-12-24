@@ -18,18 +18,6 @@ def load_sample_file(filename: str) -> str:
         return f.read()
 
 
-@pytest.mark.asyncio
-async def test_fveinv_page_type_detection():
-    """Test that FVEINV page is correctly detected as pv_inverter type."""
-    client = XCCClient("http://test.com", "user", "pass")
-    
-    # Test the page type detection
-    page_type = client._determine_page_type("https://test.com/fveinv.xml")
-    assert page_type == "pv_inverter", f"Expected 'pv_inverter', got '{page_type}'"
-    
-    # Test with different case
-    page_type = client._determine_page_type("https://test.com/FVEINV.XML")
-    assert page_type == "pv_inverter", f"Expected 'pv_inverter', got '{page_type}'"
 
 
 @pytest.mark.asyncio

@@ -17,8 +17,12 @@ from homeassistant.config_entries import (
 from homeassistant.const import CONF_IP_ADDRESS, CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import config_validation as cv
 
 from .const import (
+    CONF_CLEAN_UP_ENTITIES,
+    CONF_DISABLED_PAGES,
+    CONF_ENABLED_PAGES,
     CONF_ENTITY_TYPE,
     CONF_LANGUAGE,
     CONF_REGENERATE_ENTITY_IDS,
@@ -33,6 +37,17 @@ from .const import (
     LANGUAGE_CZECH,
     LANGUAGE_ENGLISH,
 )
+
+from .entity_helpers import configured_language
+from .pages import (
+    ALWAYS_PAGES,
+    MenuPage,
+    parse_menu,
+    selected_pages,
+    selection_overrides,
+)
+
+CONF_PAGES = "pages"
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -85,6 +100,21 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
                 client.fetch_page("stavjed.xml"),
                 timeout=DEFAULT_TIMEOUT,
             )
+            # The controller's menu, for the page choice. Setup works without
+            # it (the coordinator reads the menu again), so a failure here
+            # only skips that step.
+            try:
+                menu = parse_menu(
+                    await asyncio.wait_for(
+                        client.fetch_page("main.xml"),
+                        timeout=DEFAULT_TIMEOUT,
+                    )
+                )
+            except XCCAuthError:
+                raise
+            except Exception:  # noqa: BLE001 - optional step
+                _LOGGER.debug("Could not read main.xml for the page choice")
+                menu = []
     except XCCAuthError as err:
         raise InvalidAuth("Controller refused the credentials") from err
     except TimeoutError as err:
@@ -102,7 +132,21 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
         "username": username,
         "password": password,
         "scan_interval": data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
+        "menu": menu,
     }
+
+
+def _pages_field(
+    menu: list[MenuPage], options: dict[str, Any], english: bool
+) -> dict[Any, Any]:
+    """The multi-select of menu pages, ticked as they are read now."""
+    choices = {
+        page.url: page.label(english)
+        for page in menu
+        if page.url not in ALWAYS_PAGES
+    }
+    ticked = [p.url for p in selected_pages(menu, options) if p.url in choices]
+    return {vol.Optional(CONF_PAGES, default=ticked): cv.multi_select(choices)}
 
 
 class XCCConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -112,7 +156,8 @@ class XCCConfigFlow(ConfigFlow, domain=DOMAIN):
     # 2: registry names written by older versions cleared (async_migrate_entry).
     # 3: undocumented switches disabled once (async_setup_entry: it needs the
     #    first poll to know which they are).
-    MINOR_VERSION = 3
+    # 4: entities of pages no longer read removed once (async_setup_entry).
+    MINOR_VERSION = 4
 
     @staticmethod
     @callback
@@ -145,12 +190,34 @@ class XCCConfigFlow(ConfigFlow, domain=DOMAIN):
                 # Force entity type to integration (MQTT option removed)
                 config_data = user_input.copy()
                 config_data[CONF_ENTITY_TYPE] = ENTITY_TYPE_INTEGRATION
-                return self.async_create_entry(title=info["title"], data=config_data)
+                self._title = info["title"]
+                self._data = config_data
+                self._menu = info["menu"]
+                if not self._menu:
+                    return self.async_create_entry(title=self._title, data=self._data)
+                return await self.async_step_pages()
 
         return self.async_show_form(
             step_id="user",
             data_schema=STEP_USER_DATA_SCHEMA,
             errors=errors,
+        )
+
+    async def async_step_pages(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Choose the controller pages to read; the ones in use are ticked."""
+        if user_input is not None:
+            return self.async_create_entry(
+                title=self._title,
+                data=self._data,
+                options=selection_overrides(self._menu, user_input[CONF_PAGES]),
+            )
+        english = self._data.get(CONF_LANGUAGE) != LANGUAGE_CZECH
+        return self.async_show_form(
+            step_id="pages",
+            data_schema=vol.Schema(_pages_field(self._menu, {}, english)),
         )
 
     async def async_step_reauth(
@@ -207,14 +274,31 @@ class XCCOptionsFlowHandler(OptionsFlow):
     ) -> ConfigFlowResult:
         """Show the single options step.
 
-        The only option today is ``regenerate_entity_ids``: when submitted as
-        true, ``async_setup_entry`` will sweep the entity registry on the next
-        reload, rename legacy IP-baked ids to the canonical ``xcc_<suffix>``
-        form, and drop any stale duplicates. The flag is cleared after the
-        sweep so it behaves as a one-shot trigger.
+        ``regenerate_entity_ids`` is a one-shot: ``async_setup_entry`` sweeps
+        the entity registry on the next reload and clears the flag. The page
+        choice is stored as the differences from the controller's own verdict
+        (``pages.selection_overrides``), so a circuit enabled on the
+        controller later is picked up at the next reload without coming back
+        here.
         """
+        entry = self.config_entry
+        coordinator = self.hass.data.get(DOMAIN, {}).get(entry.entry_id)
+        menu: list[MenuPage] = list(getattr(coordinator, "menu", None) or [])
         if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
+            options = dict(user_input)
+            chosen = options.pop(CONF_PAGES, None)
+            # CONF_CLEAN_UP_ENTITIES too: a cleanup put off by an incomplete
+            # poll must survive an unrelated visit to Configure.
+            for key in (CONF_ENABLED_PAGES, CONF_DISABLED_PAGES, CONF_CLEAN_UP_ENTITIES):
+                if key in entry.options:
+                    options[key] = entry.options[key]
+            if chosen is not None:
+                before = {p.url for p in selected_pages(menu, entry.options)}
+                options.update(selection_overrides(menu, chosen))
+                if {p.url for p in selected_pages(menu, options)} != before:
+                    # Entities of the pages no longer read go at the reload.
+                    options[CONF_CLEAN_UP_ENTITIES] = True
+            return self.async_create_entry(title="", data=options)
 
         current_scan = self.config_entry.options.get(
             CONF_SCAN_INTERVAL,
@@ -226,7 +310,25 @@ class XCCOptionsFlowHandler(OptionsFlow):
                     vol.Coerce(int),
                     vol.Range(min=10, max=3600),
                 ),
+                vol.Optional(
+                    CONF_LANGUAGE,
+                    default=configured_language(
+                        self.config_entry.data,
+                        self.config_entry.options,
+                        DEFAULT_LANGUAGE,
+                    ),
+                ): vol.In([LANGUAGE_ENGLISH, LANGUAGE_CZECH]),
                 vol.Optional(CONF_REGENERATE_ENTITY_IDS, default=False): bool,
+                **(
+                    _pages_field(
+                        menu,
+                        entry.options,
+                        configured_language(entry.data, entry.options, DEFAULT_LANGUAGE)
+                        != LANGUAGE_CZECH,
+                    )
+                    if menu
+                    else {}
+                ),
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)

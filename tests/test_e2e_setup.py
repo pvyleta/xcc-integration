@@ -46,7 +46,7 @@ async def test_setup_creates_working_entities_on_every_platform(hass, xcc_setup)
     assert entry.state is ConfigEntryState.LOADED
     entries = registry_entries(hass, entry)
     assert set(Counter(e.domain for e in entries)) == {
-        "sensor", "binary_sensor", "switch", "number", "select", "button",
+        "sensor", "binary_sensor", "switch", "number", "select", "button", "time",
     }
 
     broken = []
@@ -174,7 +174,13 @@ async def test_user_step_reports_unreachable_controller(hass, fake_controller):
 
 
 async def test_user_step_creates_a_working_entry(hass, fake_controller):
-    result = await _submit_user_step(hass, fake_controller)
+    pages = await _submit_user_step(hass, fake_controller)
+    assert (pages["type"], pages["step_id"]) == (FlowResultType.FORM, "pages")
+    with patch.object(xcc_client, "XCCClient", fake_controller):
+        result = await hass.config_entries.flow.async_configure(
+            pages["flow_id"], {}  # the pages ticked by default
+        )
+        await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
     entry = result["result"]
     assert entry.state is ConfigEntryState.LOADED

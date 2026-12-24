@@ -1,10 +1,46 @@
 """XCC Descriptor Parser for determining entity types and capabilities."""
 
 import logging
+import re
 from typing import Any
 from xml.etree import ElementTree as ET
 
 _LOGGER = logging.getLogger(__name__)
+
+
+# A <timeProgram prop="US"/> is a weekly schedule: two on/off pairs a day, in
+# registers named US-MON-TON1, US-MON-TOFF1, US-MON-TON2, ...
+PROGRAM_DAYS: tuple[tuple[str, str, str], ...] = (
+    ("MON", "Pondělí", "Monday"),
+    ("TUE", "Úterý", "Tuesday"),
+    ("WED", "Středa", "Wednesday"),
+    ("THU", "Čtvrtek", "Thursday"),
+    ("FRI", "Pátek", "Friday"),
+    ("SAT", "Sobota", "Saturday"),
+    ("SUN", "Neděle", "Sunday"),
+)
+PROGRAM_SLOTS: tuple[tuple[str, str, str], ...] = (
+    ("TON1", "od 1", "from 1"),
+    ("TOFF1", "do 1", "to 1"),
+    ("TON2", "od 2", "from 2"),
+    ("TOFF2", "do 2", "to 2"),
+)
+_SHARED_PROGRAM_RE = re.compile(r"^US-[A-Z]{3}-T(?:ON|OFF)\d$")
+_TANK_PAGE_RE = re.compile(r"^(TUV\d)\d*\.XML$", re.IGNORECASE)
+
+
+def qualify_program_prop(prop: str, page: str) -> str:
+    """Tell a hot water tank's attenuation schedule from a heating circuit's.
+
+    Both call it ``US``: ``US-MON-TON1`` is on ``OKRUH10.XML`` and, with other
+    registers, on ``TUV11.XML``. The tank's becomes ``TUV1-US-MON-TON1``; the
+    circuit's keeps its name (and its circuit namespace above circuit 0).
+    ``page`` is a data page or the descriptor (``tuv1.xml``).
+    """
+    tank = _TANK_PAGE_RE.match(page or "")
+    if tank and _SHARED_PROGRAM_RE.match((prop or "").upper()):
+        return f"{tank.group(1).upper()}-{prop}"
+    return prop
 
 
 class XCCDescriptorParser:
@@ -90,7 +126,32 @@ class XCCDescriptorParser:
 
                 config = self._determine_entity_config(element, page_name)
                 if config:
+                    previous = entity_configs.get(prop)
+                    if (
+                        config.get("entity_type") == "button"
+                        and previous
+                        and previous.get("entity_type") == "button"
+                    ):
+                        # Several buttons on one register (Stop = 0, Run = 1):
+                        # the last keeps the prop's entity, the others get
+                        # their own (entity_helpers.process_entities).
+                        config["other_buttons"] = [
+                            *previous.get("other_buttons", []),
+                            {
+                                key: previous.get(key)
+                                for key in ("value", "friendly_name", "friendly_name_en")
+                            },
+                        ]
                     entity_configs[prop] = config
+
+        for block in root.iter("block"):
+            programs = [p for p in block.iter("timeProgram") if p.get("prop")]
+            for program in programs:
+                entity_configs.update(
+                    self._time_program_configs(
+                        program.get("prop"), block, page_name, len(programs) > 1
+                    )
+                )
 
         # Also find row elements that might contain sensor descriptions
         for row in root.iter("row"):
@@ -111,6 +172,85 @@ class XCCDescriptorParser:
                         entity_configs[prop] = sensor_config
 
         return entity_configs
+
+    @staticmethod
+    def _time_program_configs(
+        program: str, block: ET.Element, page_name: str, name_program: bool
+    ) -> dict[str, dict[str, Any]]:
+        """The 28 settable times of one weekly schedule.
+
+        Named after the block the schedule is in; where a block holds two
+        schedules and nothing tells them apart, the program's own code is
+        added (``CS``, ``CT``).
+        """
+        title_cs = block.get("name") or block.get("name_en") or program
+        title_en = block.get("name_en") or block.get("name") or program
+        if name_program:
+            title_cs, title_en = f"{title_cs} {program}", f"{title_en} {program}"
+        configs = {}
+        for day, day_cs, day_en in PROGRAM_DAYS:
+            for slot, slot_cs, slot_en in PROGRAM_SLOTS:
+                prop = qualify_program_prop(f"{program}-{day}-{slot}", page_name)
+                configs[prop] = {
+                    "prop": prop,
+                    "friendly_name": f"{title_cs} - {day_cs} {slot_cs}",
+                    "friendly_name_en": f"{title_en} - {day_en} {slot_en}",
+                    "page": page_name,
+                    "writable": True,
+                    "entity_type": "time",
+                    "program": program,
+                    "data_type": "time",
+                    "unit": "",
+                }
+        return configs
+
+    def _table_cell_names(self, element: ET.Element) -> tuple[str, str] | None:
+        """Names for a cell of a table: block, row number, column header.
+
+        The equithermal curve is twelve untitled rows under a row of column
+        labels; without this every cell is named after the nearest titled row.
+        None when ``element`` is not such a cell.
+        """
+        parents = getattr(self, "_current_parents", None) or {}
+        row = parents.get(element)
+        if row is None or row.tag != "row" or not self._is_table_data_row(row):
+            return None
+        if row.get("prop") or row.get("text") or row.get("text_en"):
+            # The row says what it is (a circuit, a step): named as before.
+            return None
+        block = parents.get(row)
+        if block is None or block.tag != "block":
+            return None
+        cells = [c for c in row if c.tag != "option"]
+        siblings = [r for r in block if r.tag == "row"]
+        position = siblings.index(row)
+        header_at = next(
+            (
+                i
+                for i in range(position - 1, -1, -1)
+                if not self._is_table_data_row(siblings[i])
+            ),
+            None,
+        )
+        if header_at is None or element not in cells:
+            return None
+        labels = [
+            c for c in siblings[header_at] if c.tag == "label" and not c.get("prop")
+        ]
+        column = cells.index(element)
+        if len(labels) < len(cells):
+            return None  # not a table: a titled row followed by a loose one
+        label_cs = labels[column].get("text") or labels[column].get("text_en") or ""
+        label_en = labels[column].get("text_en") or labels[column].get("text") or ""
+        if not (label_cs or label_en):
+            return None
+        number = position - header_at
+        block_cs = block.get("name") or block.get("name_en") or ""
+        block_en = block.get("name_en") or block.get("name") or ""
+        return (
+            f"{block_cs} {number} - {label_cs}".strip(),
+            f"{block_en} {number} - {label_en}".strip(),
+        )
 
     def _extract_sensor_info_from_row(
         self, row: ET.Element, element: ET.Element, page_name: str,
@@ -464,6 +604,10 @@ class XCCDescriptorParser:
             friendly_name_cz = label_text
         # friendly_name_cz already set above with fallback logic
 
+        table_names = self._table_cell_names(element)
+        if table_names:
+            friendly_name_cz, friendly_name_en = table_names
+
         # For backward compatibility, set friendly_name to the Czech version
         friendly_name = friendly_name_cz
 
@@ -577,15 +721,18 @@ class XCCDescriptorParser:
             )
 
         elif element.tag == "time":
-            # Time elements should be treated as sensors with time values
-            # They typically have format like "03:00" and should not be numeric
+            # An hh:mm register. Settable ones are time entities; a duration
+            # that can pass 24 hours (max="48") cannot be one and stays a
+            # sensor, like every read-only time.
+            max_hours = self._get_float_attr(element, "max")
+            settable = is_writable and (max_hours is None or max_hours <= 24)
             entity_config.update(
                 {
-                    "entity_type": "sensor",
+                    "entity_type": "time" if settable else "sensor",
                     "data_type": "time",
-                    "unit": "",  # No unit for time strings
-                    "device_class": None,  # No device class for time strings
-                    "state_class": None,  # No state class for time strings (not numeric)
+                    "unit": "",
+                    "device_class": None,
+                    "state_class": None,
                 },
             )
 
@@ -818,6 +965,10 @@ class XCCDescriptorParser:
 
         # First pass: count occurrences of each friendly name
         for prop, config in entity_configs.items():
+            if config.get("program"):
+                # A schedule slot is named by block, day and slot. The same
+                # name on a circuit and on a tank is told apart by the device.
+                continue
             friendly_name_cz = config.get("friendly_name", "")
             friendly_name_en = config.get("friendly_name_en", "")
 
@@ -838,6 +989,8 @@ class XCCDescriptorParser:
 
         # Second pass: add suffixes to duplicates
         for prop, config in entity_configs.items():
+            if config.get("program"):
+                continue
             friendly_name_cz = config.get("friendly_name", "")
             friendly_name_en = config.get("friendly_name_en", "")
 

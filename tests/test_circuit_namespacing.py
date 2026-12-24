@@ -188,6 +188,8 @@ class TestCircuitRegisters:
     def test_global_props_share_one_register(self):
         regs = [_registers(p) for p in CIRCUIT_PAGES]
         for prop in CIRCUIT_GLOBAL_PROPS:
+            if not any(prop in r for r in regs):
+                continue  # on the curve or spot pages only, see TestLiveCircuitPages
             assert all(prop in r for r in regs), prop
             assert len({r[prop] for r in regs}) == 1, prop
 
@@ -210,6 +212,34 @@ class TestCircuitRegisters:
         for page in sorted(SAMPLE_DIR.glob("*.XML")):
             for prop in _registers(page.name):
                 assert circuit_of_prop(prop) is None, (page.name, prop)
+
+
+_LIVE_DIR = SAMPLE_DIR / "live"
+
+
+def _live_registers(page: str) -> dict[str, str]:
+    return dict(
+        re.findall(r'<INPUT P="([^"]*)" NAME="([^"]*)"', read_sample_xml(_LIVE_DIR / page))
+    )
+
+
+@pytest.mark.parametrize("group", ["1", "2", "3"])
+class TestLiveCircuitPages:
+    """All three data pages of a circuit (state, curve, spot), circuits 0-2."""
+
+    def test_shared_register_means_listed_as_global(self, group):
+        regs = [_live_registers(f"OKRUH{group}{n}.XML") for n in range(3)]
+        seen = set()
+        for prop in set.intersection(*(set(r) for r in regs)):
+            names = {r[prop] for r in regs}
+            assert len(names) in (1, 3), prop
+            assert (len(names) == 1) == (prop in CIRCUIT_GLOBAL_PROPS), prop
+            seen.add(prop)
+        assert seen
+
+    def test_page_belongs_to_its_circuit(self, group):
+        for n in range(3):
+            assert circuit_from_okruh_page(f"OKRUH{group}{n}.XML") == n
 
 
 @needs_circuit_pages
@@ -330,7 +360,7 @@ class TestCircuitNamesFromCapture:
         processed, metadata = _circuit_processed()
         names = {
             eid: data["name"]
-            for bucket in ("sensors", "binary_sensors", "switches", "numbers", "selects")
+            for bucket in ("sensors", "binary_sensors", "switches", "numbers", "selects", "times")
             for eid, data in processed[bucket].items()
         }
         labels = {1: "Podlahovka", 2: "Chlazení"}

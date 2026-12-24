@@ -136,7 +136,7 @@ def test_real_descriptor_parser_other_elements():
     
     # Verify time entity
     if time_entity:
-        assert time_entity["entity_type"] == "sensor"
+        assert time_entity["entity_type"] == "time"
         assert time_entity["data_type"] == "time"  # Time elements use "time" data type
         assert time_entity["unit"] == ""  # Time elements should have empty unit
         assert time_entity["state_class"] is None

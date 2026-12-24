@@ -8,7 +8,8 @@ Questions: ask in [Discussions](https://github.com/pvyleta/xcc-integration/discu
 
 ## 🏠 Home Assistant Integration Features
 
-- 🔧 **470+ settable fields** automatically discovered across 8 configuration pages
+- 🔧 **Every page your controller uses**, read from its own menu; you choose the pages at setup and under Configure
+- 🕒 **Weekly schedules and heating curves** settable from Home Assistant
 - 📊 **Live data monitoring** with real-time sensor values
 - 🌐 **Bilingual support** (English/Czech with auto-detection)
 - 📋 **Organized by device** (heating, PV, hot water, auxiliary source, etc.)
@@ -63,7 +64,7 @@ python -m pytest tests/ -v
 
 ## 📚 Configuration Pages
 
-The integration automatically discovers entities from these XCC pages:
+The integration reads the controller's menu and offers every page in it. The pages the controller reports in use are ticked by default; the most common ones:
 
 | Page | Description | Typical Entities |
 |------|-------------|------------------|

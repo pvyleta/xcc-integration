@@ -14,6 +14,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import XCCDataUpdateCoordinator
+from .entity import async_add_discovered, is_writable_of_type
 from .entity_helpers import select_option_labels
 
 _LOGGER = logging.getLogger(__name__)
@@ -24,29 +25,19 @@ async def async_setup_entry(
     config_entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up XCC select entities from a config entry."""
+    """Set up XCC select entities, now and as later polls bring new pages."""
     coordinator: XCCDataUpdateCoordinator = hass.data[DOMAIN][config_entry.entry_id]
 
-    # NEVER call async_config_entry_first_refresh() here — __init__ already ran it
-    # before forwarding platforms. A second refresh re-fetches every page and, if it
-    # races the per-page timeout (e.g. slow FVESOC1.XML), raises ConfigEntryNotReady
-    # from within this forwarded platform, leaving select entities unregistered
-    # (stuck "unavailable"). Read the already-loaded coordinator.data directly.
+    def candidates() -> dict[str, dict[str, Any]]:
+        return {
+            entity_data["entity_id"]: entity_data
+            for entity_data in coordinator.data.get("entities", [])
+            if is_writable_of_type(coordinator, entity_data, "select")
+        }
 
-    # Create select entities for all writable select properties
-    selects = []
-    for entity_data in coordinator.data.get("entities", []):
-        prop = entity_data.get("prop", "").upper()
-        entity_type = coordinator.get_entity_type(prop)
-
-        if entity_type == "select" and coordinator.is_writable(prop):
-            select = XCCSelect(coordinator, entity_data)
-            selects.append(select)
-            _LOGGER.debug("✅ Select: %s | Options:%d | Value:%s", select.name, len(select.options), select.current_option)
-
-    if selects:
-        async_add_entities(selects)
-        _LOGGER.info("Added %d XCC select entities", len(selects))
+    async_add_discovered(
+        coordinator, config_entry, async_add_entities, candidates, XCCSelect
+    )
 
 
 class XCCSelect(CoordinatorEntity[XCCDataUpdateCoordinator], SelectEntity):

@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 
 from .const import (
+    CONF_CLEAN_UP_ENTITIES,
     CONF_ENTITY_TYPE,
     CONF_REGENERATE_ENTITY_IDS,
     DEFAULT_ENTITY_TYPE,
@@ -32,6 +33,7 @@ PLATFORMS_TO_SETUP = [
     Platform.NUMBER,
     Platform.SELECT,
     Platform.BUTTON,
+    Platform.TIME,
 ]
 
 
@@ -148,6 +150,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _disable_undocumented_switches(hass, entry, coordinator)
         hass.config_entries.async_update_entry(entry, minor_version=3)
 
+    # Entities of pages that are no longer read: once after the upgrade to
+    # 2.1 (which reads the pages the controller reports in use, not every page
+    # with an icon), and after each change of the page choice in Configure.
+    # Only on a complete poll: a page that merely failed keeps its entities.
+    if entry.minor_version < 4 or entry.options.get(CONF_CLEAN_UP_ENTITIES):
+        if not coordinator.last_missing_pages:
+            _remove_entities_no_longer_read(hass, entry, coordinator)
+            if entry.options.get(CONF_CLEAN_UP_ENTITIES):
+                hass.config_entries.async_update_entry(
+                    entry,
+                    options={
+                        k: v
+                        for k, v in entry.options.items()
+                        if k != CONF_CLEAN_UP_ENTITIES
+                    },
+                )
+            hass.config_entries.async_update_entry(entry, minor_version=4)
+
     # Register an update listener so that later changes to the options
     # (e.g. the user toggling the regenerate flag again) trigger a reload.
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
@@ -187,6 +207,38 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     # Minor version 3 is reached in async_setup_entry, after the first poll.
     return True
+
+
+# Entities that are no controller prop: binary_sensor.py creates them always.
+_FIXED_ENTITIES = ("xcc_data_incomplete", "xcc_system_fault")
+
+
+def _remove_entities_no_longer_read(
+    hass: HomeAssistant, entry: ConfigEntry, coordinator: XCCDataUpdateCoordinator
+) -> None:
+    """Remove registry entries no page read now stands behind.
+
+    Also the old entity of a prop that changed platform (a schedule time was
+    a text sensor before 2.1). A removed entity returns under the same
+    entity_id, with its history, once its page is read again.
+    """
+    from homeassistant.helpers import entity_registry as er
+
+    prefix = f"{coordinator.ip_address}_"
+    registry = er.async_get(hass)
+    removed = 0
+    for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+        key = entity.unique_id.removeprefix(prefix)
+        if key in _FIXED_ENTITIES:
+            continue
+        meta = coordinator.entities.get(key)
+        if meta is None or meta.get("type") != entity.domain:
+            registry.async_remove(entity.entity_id)
+            removed += 1
+    if removed:
+        _LOGGER.info(
+            "Removed %d entities of pages the integration no longer reads", removed
+        )
 
 
 def _disable_undocumented_switches(

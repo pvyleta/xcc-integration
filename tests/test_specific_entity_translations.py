@@ -37,8 +37,8 @@ def test_specific_problematic_entities():
                 "entities": [
                     {
                         "prop": "TO-EK50",
-                        "expected_czech": "Posun křivky",
-                        "expected_english": "Curve shift"
+                        "expected_czech": "Ekvitermní křivka 6 - Venkovní teplota",
+                        "expected_english": "Equithermal 6 - Outside temp."
                     },
                     {
                         "prop": "TO-PR-VITR-POSUN",
