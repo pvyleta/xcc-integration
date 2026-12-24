@@ -4,6 +4,8 @@ Home Assistant integration for AC Heating XCC heat pump controllers with photovo
 
 Inspired by work in https://github.com/Pdobry/xcc-graph.
 
+Questions: ask in [Discussions](https://github.com/pvyleta/xcc-integration/discussions).
+
 ## 🏠 Home Assistant Integration Features
 
 - 🔧 **Every page your controller uses**, read from its own menu; you choose the pages at setup and under Configure

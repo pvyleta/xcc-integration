@@ -2,6 +2,8 @@
 
 Home Assistant integrace pro řadiče tepelných čerpadel XCC s podporou fotovoltaické integrace. Monitorujte a ovládejte váš systém tepelného čerpadla přímo z Home Assistant s automatickým objevováním entit a dvojjazyčnou podporou.
 
+Dotazy: pište do [Discussions](https://github.com/pvyleta/xcc-integration/discussions), klidně česky.
+
 ## 🏠 Funkce Home Assistant Integrace
 
 - 🔧 **470+ nastavitelných polí** automaticky objevených napříč 6 konfiguračními stránkami
