@@ -2,7 +2,7 @@
 
 All notable changes to the XCC Heat Pump Controller Home Assistant integration.
 
-## [2.1.0] - unreleased
+## [2.1.0] - 2026-12-24
 
 ### ⚠️ Changed entities
 
