@@ -29,6 +29,8 @@ pytestmark = pytest.mark.asyncio
 BUTTON_VALUES = {
     "xcc_flash_state": "3",
     "xcc_main_priorizatorspotreby_prituv_sanitace": "1",
+    # The second button on the same register: Stop.
+    "xcc_main_priorizatorspotreby_prituv_sanitace_0": "0",
 }
 
 

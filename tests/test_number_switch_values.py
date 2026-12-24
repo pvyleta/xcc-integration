@@ -90,26 +90,6 @@ def test_coordinator_entity_type_detection():
         assert XCCDataUpdateCoordinator.get_entity_type(coordinator, prop) == entity_type
 
 
-def test_number_switch_platforms_use_enhanced_detection():
-    """Test that switch platform uses coordinator.entities (resolved types) not descriptor-only lookup."""
-
-    switch_file = project_root / "custom_components" / "xcc" / "switch.py"
-    number_file = project_root / "custom_components" / "xcc" / "number.py"
-
-    if not all([switch_file.exists(), number_file.exists()]):
-        pytest.skip("Cannot find switch.py or number.py files")
-
-    switch_content = switch_file.read_text()
-    number_content = number_file.read_text()
-
-    # Switch platform must use get_entities_by_type (reads from coordinator.entities
-    # with fully resolved types including _BOOL_i → switch for descriptor-less entities)
-    assert 'get_entities_by_type("switch")' in switch_content, \
-        "Switch platform must use coordinator.get_entities_by_type('switch') for correct type resolution"
-
-    # Number platform should still use get_entity_type (it has descriptors for all number entities)
-    assert "coordinator.get_entity_type(prop)" in number_content, \
-        "Number platform should use coordinator.get_entity_type()"
 
 
 def test_writable_entity_detection():

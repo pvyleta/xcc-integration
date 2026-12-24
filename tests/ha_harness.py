@@ -43,6 +43,7 @@ ENTRY_DATA = {
 }
 
 _SAMPLE_DATA = Path(__file__).parent / "sample_data"
+LIVE_SAMPLE_DATA = _SAMPLE_DATA / "live"
 # Both files are captured login pages, not data.
 _NOT_SERVED = {"SPOT1.XML", "LOGIN.XML"}
 
@@ -96,6 +97,9 @@ class FakeClient(xcc_client.XCCClient):
 
     # Set on a subclass to make connecting fail (see test_e2e_setup.py).
     connect_error: Exception | None = None
+    # tests/sample_data is an older capture with circuit 0 only enabled;
+    # LIVE_SAMPLE_DATA is every page of one controller on 2026-12-24.
+    sample_dir: Path = _SAMPLE_DATA
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -113,9 +117,9 @@ class FakeClient(xcc_client.XCCClient):
 
     async def fetch_page(self, page: str) -> str:
         self.requests.append(Request("GET", page))
-        path = _SAMPLE_DATA / page.split("?")[0]
+        path = self.sample_dir / page.split("?")[0]
         if path.name in _NOT_SERVED or not path.exists():
-            raise Exception(f"Failed to fetch {page}: 404")
+            raise xcc_client.XCCPageNotFound(f"Failed to fetch {page}: 404")
         return read_sample_xml(path)
 
 

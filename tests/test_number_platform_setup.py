@@ -15,39 +15,6 @@ import re
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
-def test_number_platform_resilience():
-    """Test that number platform setup is resilient to timeout issues."""
-    
-    print(f"\n=== TESTING NUMBER PLATFORM RESILIENCE ===")
-    
-    # Load the number platform code to check for resilience patterns
-    number_py_file = project_root / "custom_components" / "xcc" / "number.py"
-    
-    if not number_py_file.exists():
-        pytest.skip("number.py not found")
-    
-    with open(number_py_file, 'r', encoding='utf-8') as f:
-        number_code = f.read()
-    
-    # Check for resilience patterns
-    resilience_checks = {
-        "No blocking first refresh": "async_config_entry_first_refresh" not in number_code or "try:" in number_code,
-        "Error handling": "except" in number_code and "Exception" in number_code,
-        "Graceful degradation": "warning" in number_code.lower() or "error" in number_code.lower(),
-        "Data availability check": "coordinator.data" in number_code and "get(" in number_code,
-        "No ConfigEntryNotReady import": "from homeassistant.exceptions import ConfigEntryNotReady" not in number_code,
-    }
-    
-    print(f"🔍 RESILIENCE ANALYSIS:")
-    for check, passed in resilience_checks.items():
-        status = "✅ PASS" if passed else "❌ FAIL"
-        print(f"  {check}: {status}")
-    
-    # Test assertions
-    all_passed = all(resilience_checks.values())
-    assert all_passed, f"Number platform should be resilient to timeout issues"
-    
-    print(f"✅ Number platform resilience test PASSED!")
 
 
 def test_coordinator_number_data_structure():
@@ -201,61 +168,6 @@ def test_expected_number_entities():
     print(f"✅ Expected number entities test completed!")
 
 
-def test_number_platform_fix_verification():
-    """Verify that the number platform fix addresses the timeout issue."""
-    
-    print(f"\n=== NUMBER PLATFORM FIX VERIFICATION ===")
-    
-    # Load the updated number platform code
-    number_py_file = project_root / "custom_components" / "xcc" / "number.py"
-    
-    if not number_py_file.exists():
-        pytest.skip("number.py not found")
-    
-    with open(number_py_file, 'r', encoding='utf-8') as f:
-        number_code = f.read()
-    
-    # Check for fix patterns
-    fix_patterns = {
-        "Timeout protection": "try:" in number_code and "except" in number_code,
-        "No blocking refresh": "async_config_entry_first_refresh" not in number_code or "try:" in number_code,
-        "Error logging": "_LOGGER.error" in number_code,
-        "Graceful handling": "continue" in number_code or "warning" in number_code.lower(),
-        "Data availability check": "coordinator.data" in number_code and "if" in number_code,
-    }
-    
-    print(f"🔧 FIX VERIFICATION:")
-    for pattern, found in fix_patterns.items():
-        status = "✅ IMPLEMENTED" if found else "❌ MISSING"
-        print(f"  {pattern}: {status}")
-    
-    # Check specific improvements
-    improvements = {
-        "Removed blocking call": "await coordinator.async_config_entry_first_refresh()" not in number_code or "try:" in number_code,
-        "Added error handling": "except Exception" in number_code,
-        "Added data checks": "coordinator.data" in number_code and "get(" in number_code,
-        "Added logging": "_LOGGER.info" in number_code and "_LOGGER.error" in number_code,
-    }
-    
-    print(f"\n📈 IMPROVEMENTS:")
-    for improvement, implemented in improvements.items():
-        status = "✅ YES" if implemented else "❌ NO"
-        print(f"  {improvement}: {status}")
-    
-    # Test assertions
-    all_fixes_implemented = all(fix_patterns.values())
-    all_improvements_made = all(improvements.values())
-    
-    assert all_fixes_implemented, "All fix patterns should be implemented"
-    assert all_improvements_made, "All improvements should be made"
-    
-    print(f"\n🎯 EXPECTED RESULT:")
-    print(f"  ✅ Number platform should no longer timeout")
-    print(f"  ✅ Number entities should be created successfully")
-    print(f"  ✅ TUVMINIMALNI should appear as number.xcc_tuvminimalni")
-    print(f"  ✅ ~109 number entities should be available in Home Assistant")
-    
-    print(f"✅ Number platform fix verification PASSED!")
 
 
 if __name__ == "__main__":
@@ -264,10 +176,8 @@ if __name__ == "__main__":
     print("=" * 60)
     
     try:
-        test_number_platform_resilience()
         test_coordinator_number_data_structure()
         test_expected_number_entities()
-        test_number_platform_fix_verification()
         
         print("\n" + "=" * 60)
         print("🎉 ALL NUMBER PLATFORM TESTS PASSED!")

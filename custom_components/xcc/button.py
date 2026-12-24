@@ -12,7 +12,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
 from .coordinator import XCCDataUpdateCoordinator
-from .entity import XCCEntity
+from .entity import XCCEntity, async_add_discovered
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -22,62 +22,19 @@ async def async_setup_entry(
     config_entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up XCC button entities from a config entry."""
+    """Set up XCC button entities, now and as later polls bring new pages."""
     coordinator: XCCDataUpdateCoordinator = hass.data[DOMAIN][config_entry.entry_id]
 
-    _LOGGER.debug("🚀 Setting up XCC button platform")
-    
-    # Create button entities immediately if data is available
-    def _create_button_entities():
-        """Create button entities from coordinator data."""
-        if not coordinator.data:
-            _LOGGER.debug("No coordinator data available yet")
-            return []
-        
-        buttons_data = coordinator.data.get("buttons", {})
-        _LOGGER.debug("📊 Found %d button entities in coordinator data", len(buttons_data))
-        
-        if not buttons_data:
-            _LOGGER.warning("❌ No button data in coordinator - check entity processing")
-            return []
-        
-        buttons = []
-        for entity_key, entity_data in buttons_data.items():
-            try:
-                prop = entity_data.get("prop", "").upper()
-                entity_type = coordinator.get_entity_type(prop)
+    def candidates() -> dict[str, dict[str, Any]]:
+        return {
+            entity_id: entity_data
+            for entity_id, entity_data in coordinator.data.get("buttons", {}).items()
+            if coordinator.get_entity_type(entity_data.get("prop", "").upper()) == "button"
+        }
 
-                if entity_type == "button":
-                    button = XCCButton(coordinator, entity_data)
-                    buttons.append(button)
-                    _LOGGER.debug("✅ Button: %s | Action:%s", button.name, entity_data.get("value", "N/A"))
-                else:
-                    _LOGGER.debug("Skipping %s: type=%s", prop, entity_type)
-            except Exception as e:
-                _LOGGER.error("❌ Error creating button entity for %s: %s", entity_key, e)
-        
-        return buttons
-    
-    # Try to create entities immediately
-    buttons = _create_button_entities()
-    
-    if buttons:
-        async_add_entities(buttons)
-        _LOGGER.info("✅ Successfully added %d XCC button entities", len(buttons))
-    else:
-        _LOGGER.warning("⚠️  No button entities created yet - will retry when data becomes available")
-        
-        # Set up listener for future coordinator updates
-        def _on_coordinator_update():
-            """Handle coordinator data updates."""
-            new_buttons = _create_button_entities()
-            if new_buttons:
-                async_add_entities(new_buttons)
-                _LOGGER.info("✅ Added %d XCC button entities after coordinator update", len(new_buttons))
-        
-        # Register the update listener
-        coordinator.async_add_listener(_on_coordinator_update)
-        _LOGGER.debug("📡 Registered listener for future coordinator updates")
+    async_add_discovered(
+        coordinator, config_entry, async_add_entities, candidates, XCCButton
+    )
 
 
 class XCCButton(XCCEntity, ButtonEntity):
@@ -103,8 +60,10 @@ class XCCButton(XCCEntity, ButtonEntity):
         self._attr_entity_category = None  # Buttons are typically configuration entities
 
         # What a press writes: the value of the descriptor's <button> element.
-        prop = entity_data.get("prop", "").upper()
-        self._button_value = coordinator.get_entity_config(prop).get("value")
+        # Taken from this entity's own descriptor entry: several buttons can
+        # share one prop.
+        meta = coordinator.get_entity_data(entity_id) or {}
+        self._button_value = (meta.get("descriptor_config") or {}).get("value")
         
         _LOGGER.debug(
             "🔘 Button entity created: %s | Value: %s",

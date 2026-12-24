@@ -1,7 +1,7 @@
 """Regression tests for the NAST (heat-pump settings) pages.
 
 ``nast.xml`` is the descriptor; it is not referenced from ``main.xml`` and is
-registered via ``_check_additional_pages``. Unlike every other descriptor it
+listed in ``pages.UNLISTED_PAGES``. Unlike every other descriptor it
 spans THREE data pages -- ``NAST1/2/3.XML``, one per ``<block data="NASTn">`` --
 and those carry the live ``<INPUT ... VALUE=...>`` values. ``NAST.XML`` is NOT a
 data page: the controller echoes the descriptor back for it, so fetching it

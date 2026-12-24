@@ -15,10 +15,10 @@ from lxml import etree
 from yarl import URL
 
 try:
-    from .descriptor_parser import XCCDescriptorParser
+    from .descriptor_parser import XCCDescriptorParser, qualify_program_prop
 except ImportError:
     # For standalone usage
-    from descriptor_parser import XCCDescriptorParser
+    from descriptor_parser import XCCDescriptorParser, qualify_program_prop
 
 # Global lock to prevent concurrent authentication attempts to the same IP
 _LOGGER = logging.getLogger(__name__)
@@ -37,7 +37,8 @@ _auth_locks = {}
 # their recorder history) are untouched; every other circuit is namespaced to
 # ``OKRUH<n>-*``.
 # ---------------------------------------------------------------------------
-_OKRUH_DATA_PAGE_RE = re.compile(r"^OKRUH1(\d+)\.XML$")
+# OKRUH<block><circuit>.XML: blocks 1-3 of okruh.xml, each on its own page.
+_OKRUH_DATA_PAGE_RE = re.compile(r"^OKRUH[1-9](\d+)\.XML$")
 _OKRUH_PROP_RE = re.compile(r"^OKRUH(\d+)-(.+)$")
 _CIRCUIT_PROP_PREFIX = "TO-"
 
@@ -56,6 +57,10 @@ CIRCUIT_GLOBAL_PROPS: frozenset[str] = frozenset({
     "SNAZEV1",
     "SNAZEV2",
     "SPOTOVECENY-DSMODE",
+    "SPOTOVECENYSTATS-DATA0-ACTPRICE",
+    "SPOTOVECENYSTATS-DATA0-DATAVALID",
+    "SPOTOVECENYSTATS-DATA0-MAXIMAL",
+    "SPOTOVECENYSTATS-DATA0-MINIMAL",
     "SVENKU",
     "SZAPNUTO",
     "VARIANTAMETEO",
@@ -154,6 +159,7 @@ def qualify_page_prop(prop: str, page: str) -> str:
     zone = zone_from_mzona_page(page)
     if zone is not None:
         return qualify_zone_prop(prop, zone)
+    prop = qualify_program_prop(prop, page)
     return qualify_circuit_prop(prop, circuit_from_okruh_page(page))
 
 
@@ -186,6 +192,14 @@ def unqualify_circuit_prop(prop: str) -> tuple[tuple[str, ...], int | None]:
 
 class XCCAuthError(Exception):
     """The controller answered the login and refused the credentials."""
+
+
+# What fetch_pages returns for a page the controller does not have.
+PAGE_NOT_FOUND = "Error: not found"
+
+
+class XCCPageNotFound(Exception):
+    """The controller has no such page (HTTP 404). Not worth a retry."""
 
 
 class XCCClient:
@@ -356,359 +370,6 @@ class XCCClient:
         )
         return content
 
-    async def discover_active_pages(self) -> dict[str, dict]:
-        """Discover active pages from main.xml and return page information.
-
-        Returns:
-            Dictionary with page URLs as keys and page info as values:
-            {
-                'okruh.xml?page=0': {
-                    'name': 'Radiátory',
-                    'active': True,
-                    'type': 'heating_circuit',
-                    'id': 1
-                },
-                ...
-            }
-        """
-
-        try:
-            # Fetch main page
-            _LOGGER.debug("Fetching main.xml to discover active pages")
-            main_content = await self.fetch_page("main.xml")
-
-            # Parse XML to find active pages
-            pages_info = {}
-
-            # Remove XML declaration and parse
-            import re
-            xml_clean = re.sub(r'<\?xml[^>]*\?>', '', main_content).strip()
-
-            # Wrap in root element if needed
-            if not xml_clean.startswith('<PAGE>'):
-                xml_clean = f'<PAGE>{xml_clean}</PAGE>'
-
-            root = etree.fromstring(xml_clean)
-
-            # Find all F elements (page definitions)
-            for f_elem in root.xpath('.//F'):
-                try:
-                    page_id = f_elem.get('N')
-                    page_url = f_elem.get('U')
-                    zone_id = f_elem.get('Z')  # For mixed zones
-
-                    if not page_url:
-                        continue
-
-                    # Extract page name from INPUTN elements
-                    name_elem = f_elem.xpath('.//INPUTN[@NAME and @VALUE]')
-                    page_name = name_elem[0].get('VALUE') if name_elem else f"Page {page_id}"
-
-                    # Check if page is active using multiple criteria
-                    is_active = False
-
-                    # Method 1: INPUTV with VALUE="1" (most common for user-configurable pages)
-                    active_elem_v = f_elem.xpath('.//INPUTV[@VALUE="1"]')
-                    if len(active_elem_v) > 0:
-                        is_active = True
-
-                    # Method 2: INPUTI with non-zero VALUE (for system pages like biv.xml)
-                    if not is_active:
-                        active_elem_i = f_elem.xpath('.//INPUTI[@VALUE and @VALUE!="0"]')
-                        if len(active_elem_i) > 0:
-                            # Additional check: some pages have meaningful non-zero values
-                            for elem in active_elem_i:
-                                value = elem.get('VALUE', '0')
-                                try:
-                                    int_value = int(value)
-                                    if int_value > 0:
-                                        is_active = True
-                                        break
-                                except ValueError:
-                                    pass
-
-                    # Method 3: Special handling for essential system pages
-                    if not is_active and page_url in ['biv.xml', 'bivtuv.xml', 'stavjed.xml']:
-                        # These pages are considered active if they have any configuration data
-                        config_elem = f_elem.xpath('.//INPUTI[@VALUE]')
-                        if len(config_elem) > 0:
-                            is_active = True
-
-                    # Determine page type based on URL
-                    page_type = self._determine_page_type(page_url)
-
-                    pages_info[page_url] = {
-                        'id': int(page_id) if page_id else None,
-                        'name': page_name,
-                        'active': is_active,
-                        # The circuit enable bit alone. 'active' also accepts a
-                        # non-zero INPUTI (an icon index), which every circuit
-                        # carries whether enabled or not — too loose to decide
-                        # which okruh data pages are worth polling.
-                        'enabled': len(active_elem_v) > 0,
-                        # A room zone has no enable bit in main.xml; a zone
-                        # in use carries a name or an icon.
-                        'zone_in_use': page_type == 'mixed_zone' and (
-                            bool((page_name or '').strip()) or is_active
-                        ),
-                        'type': page_type,
-                        'zone_id': int(zone_id) if zone_id else None
-                    }
-
-                    _LOGGER.debug(
-                        "Discovered page: %s (%s) - Active: %s, Type: %s",
-                        page_url, page_name, is_active, page_type
-                    )
-
-                except Exception as e:
-                    _LOGGER.warning("Error parsing page element: %s", e)
-                    continue
-
-            _LOGGER.info(
-                "Discovered %d pages, %d active",
-                len(pages_info),
-                sum(1 for p in pages_info.values() if p['active'])
-            )
-
-            return pages_info
-
-        except Exception as e:
-            _LOGGER.error("Failed to discover active pages: %s", e)
-            return {}
-
-    def _determine_page_type(self, page_url: str) -> str:
-        """Determine the type of page based on its URL.
-
-        Args:
-            page_url: The page URL (e.g., 'okruh.xml?page=0')
-
-        Returns:
-            Page type string
-        """
-        url_lower = page_url.lower()
-
-        if 'status.xml' in url_lower:
-            return 'status'  # Matches both STATUS.XML (data) and stavjed.xml (descriptor)
-        elif 'stavjed.xml' in url_lower:
-            return 'status'
-        elif 'okruh.xml' in url_lower:
-            return 'heating_circuit'
-        elif 'mzona.xml' in url_lower:
-            return 'mixed_zone'
-        elif 'bivtuv.xml' in url_lower:  # Check specific bivalent hot water first
-            return 'bivalent'
-        elif 'biv' in url_lower:  # Then general bivalent
-            return 'bivalent'
-        elif 'tuv' in url_lower:  # Then general hot water
-            return 'hot_water'
-        elif 'bazen' in url_lower or 'bazmist' in url_lower:
-            return 'pool'
-        elif 'fve.xml' in url_lower:
-            return 'photovoltaics'
-        elif 'fveinv.xml' in url_lower:
-            return 'pv_inverter'
-        elif 'vzt.xml' in url_lower:
-            return 'ventilation'
-        elif 'solar.xml' in url_lower:
-            return 'solar'
-        elif 'meteo.xml' in url_lower:
-            return 'weather_station'
-        elif 'pocasi.xml' in url_lower:
-            return 'weather_forecast'
-        elif 'elmer.xml' in url_lower:
-            return 'electricity_meter'
-        elif 'spot.xml' in url_lower:
-            return 'spot_pricing'
-        else:
-            return 'other'
-
-    async def discover_data_pages(self, descriptor_pages: list[str]) -> dict[str, list[str]]:
-        """Discover data pages by examining descriptor pages for references.
-
-        Args:
-            descriptor_pages: List of descriptor page URLs to examine
-
-        Returns:
-            Dictionary mapping descriptor pages to their data pages:
-            {
-                'fve.xml': ['FVE4.XML', 'FVE5.XML'],
-                'okruh.xml': ['OKRUH10.XML'],
-                ...
-            }
-        """
-
-        data_pages_map = {}
-
-        for desc_page in descriptor_pages:
-            try:
-                _LOGGER.debug("Examining descriptor page %s for data page references", desc_page)
-
-                # Fetch the descriptor page
-                content = await self.fetch_page(desc_page)
-
-                # Look for common patterns that indicate data pages
-                data_pages = []
-
-                # Pattern 1: Look for uppercase XML references (e.g., FVE4.XML)
-                uppercase_refs = re.findall(r'[A-Z][A-Z0-9]*\.XML', content)
-                data_pages.extend(uppercase_refs)
-
-                # Pattern 2: Look for specific data page patterns based on descriptor name
-                base_name = desc_page.replace('.xml', '').upper()
-
-                # Try common data page patterns
-                potential_patterns = [
-                    f"{base_name}1.XML",
-                    f"{base_name}4.XML",
-                    f"{base_name}10.XML",
-                    f"{base_name}11.XML",
-                ]
-
-                for pattern in potential_patterns:
-                    if pattern not in data_pages:
-                        # Test if this page exists by trying to fetch it
-                        try:
-                            test_content = await self.fetch_page(pattern)
-                            if not self._is_login_page(test_content) and len(test_content) > 100:
-                                data_pages.append(pattern)
-                                _LOGGER.debug("Found data page %s for descriptor %s", pattern, desc_page)
-                        except Exception:
-                            # Page doesn't exist or is not accessible
-                            pass
-
-                # Remove duplicates and filter valid pages
-                unique_pages = ordered_unique_pages(data_pages)
-                valid_pages = []
-
-                for page in unique_pages:
-                    try:
-                        # Quick validation - try to fetch the page
-                        test_content = await self.fetch_page(page)
-                        if not self._is_login_page(test_content) and len(test_content) > 50:
-                            valid_pages.append(page)
-                            _LOGGER.debug("Validated data page %s", page)
-                    except Exception as e:
-                        _LOGGER.debug("Data page %s not accessible: %s", page, e)
-
-                if valid_pages:
-                    data_pages_map[desc_page] = valid_pages
-                    _LOGGER.info("Found %d data pages for %s: %s", len(valid_pages), desc_page, valid_pages)
-                else:
-                    _LOGGER.debug("No data pages found for descriptor %s", desc_page)
-
-            except Exception as e:
-                _LOGGER.warning("Error examining descriptor page %s: %s", desc_page, e)
-                continue
-
-        return data_pages_map
-
-    async def auto_discover_all_pages(self) -> tuple[list[str], list[str]]:
-        """Automatically discover all available descriptor and data pages.
-
-        Returns:
-            Tuple of (descriptor_pages, data_pages) lists
-        """
-
-        try:
-            # Step 1: Discover active pages from main.xml
-            _LOGGER.info("Starting automatic page discovery...")
-            pages_info = await self.discover_active_pages()
-
-            # Step 2: Extract descriptor pages from active pages
-            descriptor_pages = []
-            for page_url, info in pages_info.items():
-                if info['active'] or info.get('zone_in_use'):
-                    # Convert page URL to descriptor format
-                    # e.g., 'okruh.xml?page=0' -> 'okruh.xml'
-                    desc_page = page_url.split('?')[0]
-                    if desc_page not in descriptor_pages:
-                        descriptor_pages.append(desc_page)
-
-            # Step 3: Add stavjed.xml if not discovered (it's essential for system status)
-            if 'stavjed.xml' not in descriptor_pages:
-                try:
-                    test_content = await self.fetch_page('stavjed.xml')
-                    if not self._is_login_page(test_content) and len(test_content) > 100:
-                        descriptor_pages.append('stavjed.xml')
-                        _LOGGER.info("Added essential system status page: stavjed.xml")
-                except Exception as e:
-                    _LOGGER.debug("Essential page stavjed.xml not accessible: %s", e)
-
-            _LOGGER.info("Found %d descriptor pages: %s", len(descriptor_pages), descriptor_pages)
-
-            # Step 4: Discover data pages for each descriptor
-            data_pages_map = await self.discover_data_pages(descriptor_pages)
-
-            # Step 5: Flatten data pages list
-            data_pages = []
-            for desc_page, pages in data_pages_map.items():
-                data_pages.extend(pages)
-
-            # Step 5b: okruh data pages follow the circuits main.xml reports as
-            # enabled. discover_data_pages only probes a fixed name pattern
-            # (OKRUH10/OKRUH11), so on its own it polls circuits that are
-            # switched off and misses enabled ones outside the guess.
-            circuit_pages = []
-            for page_url, info in pages_info.items():
-                if not info.get('enabled'):
-                    continue
-                match = re.match(r'^okruh\.xml\?page=(\d+)$', str(page_url).strip().lower())
-                if not match:
-                    continue
-                candidate = okruh_data_page(int(match.group(1)))
-                try:
-                    probe = await self.fetch_page(candidate)
-                except Exception as e:
-                    _LOGGER.debug("Circuit data page %s not accessible: %s", candidate, e)
-                    continue
-                if self._is_login_page(probe) or len(probe) <= 100:
-                    _LOGGER.debug("Circuit data page %s empty or login page", candidate)
-                    continue
-                circuit_pages.append(candidate)
-                _LOGGER.info(
-                    "Circuit '%s' (%s) is enabled -> %s",
-                    info.get('name'), page_url, candidate,
-                )
-
-            if circuit_pages:
-                data_pages = [
-                    p for p in data_pages if not _OKRUH_DATA_PAGE_RE.match(p.upper())
-                ]
-                data_pages.extend(circuit_pages)
-
-            # Step 5c: room-zone data pages. Every MZONA1<n>.XML answers with a
-            # full page whether the zone exists or not, so the pattern probe in
-            # discover_data_pages cannot tell; poll only zones main.xml shows
-            # in use.
-            zone_pages = []
-            for page_url, info in pages_info.items():
-                match = re.match(r'^mzona\.xml\?p=(\d+)$', str(page_url).strip().lower())
-                if match and info.get('zone_in_use'):
-                    zone_pages.append(mzona_data_page(int(match.group(1))))
-                    _LOGGER.info(
-                        "Room zone '%s' (%s) is in use -> %s",
-                        info.get('name'), page_url, zone_pages[-1],
-                    )
-            data_pages = [
-                p for p in data_pages if not _MZONA_DATA_PAGE_RE.match(p.upper())
-            ]
-            data_pages.extend(zone_pages)
-
-            data_pages = ordered_unique_pages(data_pages)
-
-            _LOGGER.info(
-                "Auto-discovery complete: %d descriptor pages, %d data pages",
-                len(descriptor_pages), len(data_pages)
-            )
-
-            return descriptor_pages, data_pages
-
-        except Exception as e:
-            _LOGGER.error("Auto-discovery failed: %s", e)
-            # Return fallback to current static pages
-            from .const import XCC_DESCRIPTOR_PAGES, XCC_DATA_PAGES
-            return XCC_DESCRIPTOR_PAGES, XCC_DATA_PAGES
-
     async def _test_session(self) -> bool:
         """Test if current session is valid."""
 
@@ -877,6 +538,8 @@ class XCCClient:
 
         try:
             async with self.session.get(f"http://{self.ip}/{page}") as resp:
+                if resp.status == 404:
+                    raise XCCPageNotFound(f"Failed to fetch {page}: 404")
                 if resp.status != 200:
                     raise Exception(f"Failed to fetch {page}: {resp.status}")
 
@@ -998,6 +661,8 @@ class XCCClient:
                 # Refused credentials are not a page error: the caller has to
                 # ask for new ones, not report missing pages.
                 raise
+            except XCCPageNotFound:
+                results[page] = PAGE_NOT_FOUND
             except asyncio.TimeoutError:
                 _LOGGER.warning("Timeout fetching page %s (%d/%d)", page, i + 1, len(pages))
                 results[page] = f"Error: Timeout"

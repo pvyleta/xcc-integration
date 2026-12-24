@@ -95,7 +95,7 @@ def _load_all(sample_dir: str) -> tuple[dict, list]:
 
     parser = XCCDescriptorParser()
     entity_configs = parser.parse_descriptor_files(descriptor_data)
-    # Matches XCCDataUpdateCoordinator._load_descriptors: overrides win.
+    # Matches XCCDataUpdateCoordinator._load_pages: overrides win.
     entity_configs = {**entity_configs, **DESCRIPTOR_OVERRIDES}
 
     raw_entities: list[dict] = []

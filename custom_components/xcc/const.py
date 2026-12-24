@@ -32,6 +32,12 @@ CONF_SCAN_INTERVAL: Final = "scan_interval"
 CONF_ENTITY_TYPE: Final = "entity_type"
 CONF_LANGUAGE: Final = "language"
 CONF_REGENERATE_ENTITY_IDS: Final = "regenerate_entity_ids"
+# Menu addresses (pages.py): pages read although the controller reports them
+# unused, and pages not read although it reports them in use.
+CONF_ENABLED_PAGES: Final = "enabled_pages"
+CONF_DISABLED_PAGES: Final = "disabled_pages"
+# One-shot: the page choice changed, remove the entities of pages not read.
+CONF_CLEAN_UP_ENTITIES: Final = "clean_up_entities"
 
 # Default values
 DEFAULT_USERNAME: Final = "xcc"
@@ -83,36 +89,12 @@ PLATFORMS: Final = [
 
 # XCC specific constants
 # Descriptor files (only fetched once during setup)
-XCC_DESCRIPTOR_PAGES: Final = [
-    "stavjed.xml",  # Status descriptor
-    "okruh.xml",  # Heating circuits descriptor
-    "tuv1.xml",  # Hot water descriptor
-    "biv.xml",  # Bivalent heating descriptor
-    "fve.xml",  # Photovoltaics descriptor
-    "fveinv.xml",  # PV Inverter descriptor
-    "spot.xml",  # Spot pricing descriptor
-    "fvesoc.xml",  # PV battery SOC-curve descriptor (not referenced from main.xml)
-    # Note: nast.xml (Heat pump settings) descriptor is added dynamically if accessible
+DEFAULT_MENU_PAGES: Final = [
+    "okruh.xml?page=0",
+    "tuv1.xml",
+    "biv.xml",
+    "fve.xml",
 ]
-
-# Data files (fetched on every update)
-XCC_DATA_PAGES: Final = [
-    "STAVJED1.XML",  # Heat pump unit status
-    "STATUS.XML",   # Main-page status summary (31 fields not present in STAVJED1.XML)
-    "OKRUH10.XML",  # Heating circuits data
-    "TUV11.XML",  # Hot water data
-    "BIV1.XML",  # Bivalent heating data
-    "FVE4.XML",  # Photovoltaics data
-    "FVEINV10.XML",  # PV Inverter data
-    "SPOT1.XML",  # Spot pricing data
-    "FVESOC1.XML",  # PV battery SOC-curve data (not referenced from main.xml)
-    # Note: NAST1/2/3.XML (Heat pump settings) data pages are added dynamically
-    # if accessible. NAST.XML is not a data page — the controller echoes the
-    # nast.xml descriptor back for it, so it carries no values.
-]
-
-# Legacy combined list (for backward compatibility)
-XCC_PAGES: Final = XCC_DESCRIPTOR_PAGES + XCC_DATA_PAGES
 
 # Entity types mapping
 ENTITY_TYPE_MAPPING: Final = {
@@ -582,8 +564,59 @@ READ_ONLY_PINS: dict = {
 #   * HIDDEN_BINARY_SENSORS  — pins read-only _BOOL_i status fields as binary_sensor
 #   * MZONA_DESCRIPTOR       — fixes for the shared room-zone descriptor
 #   * READ_ONLY_PINS         — controls that must not be offered in HA
+#   * HEADER_DESCRIPTOR      — the status line every data page starts with
 # Add new manual overrides to whichever of the source dicts fits the intent.
+# Every data page starts with the same status line; no descriptor describes it.
+# These belong to the controller itself, not to whichever page is read first.
+MAIN_DEVICE: Final = "CONTROLLER"
+HEADER_DESCRIPTOR: dict = {
+    "SVENKU": {
+        "friendly_name": "Venkovní teplota",
+        "friendly_name_en": "Outside temperature",
+        "unit": "°C",
+        "entity_type": "sensor",
+        "writable": False,
+        "device": MAIN_DEVICE,
+    },
+    "SCAS": {
+        "friendly_name": "Čas regulátoru",
+        "friendly_name_en": "Controller time",
+        "unit": "",
+        "entity_type": "sensor",
+        "data_type": "datetime",
+        "writable": False,
+        "device": MAIN_DEVICE,
+    },
+    "SCHYBA": {
+        "friendly_name": "Kód chyby",
+        "friendly_name_en": "Error code",
+        "unit": "",
+        "entity_type": "sensor",
+        "writable": False,
+        "device": MAIN_DEVICE,
+    },
+    "SNAZEV1": {
+        "friendly_name": "Typ jednotky",
+        "friendly_name_en": "Unit model",
+        "unit": "",
+        "entity_type": "sensor",
+        "data_type": "string",
+        "writable": False,
+        "device": MAIN_DEVICE,
+    },
+    "SNAZEV2": {
+        "friendly_name": "Název instalace",
+        "friendly_name_en": "Installation name",
+        "unit": "",
+        "entity_type": "sensor",
+        "data_type": "string",
+        "writable": False,
+        "device": MAIN_DEVICE,
+    },
+}
+
 DESCRIPTOR_OVERRIDES: dict = {
+    **HEADER_DESCRIPTOR,
     **STATUS_XML_DESCRIPTOR,
     **HIDDEN_SWITCHES,
     **HIDDEN_BINARY_SENSORS,

@@ -33,7 +33,7 @@ from .entity_helpers import (
     is_numeric_register,
     register_scale,
 )
-from .entity import XCCEntity
+from .entity import XCCEntity, async_add_discovered
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -67,7 +67,6 @@ DEVICE_CLASS_MAPPING = {
     UnitOfFrequency.HERTZ: SensorDeviceClass.FREQUENCY,
     UnitOfPressure.BAR: SensorDeviceClass.PRESSURE,
     "Pa": SensorDeviceClass.PRESSURE,  # Pascal not available in this HA version
-    PERCENTAGE: SensorDeviceClass.POWER_FACTOR,  # For efficiency percentages
 }
 
 # State class mapping
@@ -87,119 +86,15 @@ async def async_setup_entry(
     config_entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up XCC sensor entities from a config entry."""
-    _LOGGER.debug("Setting up XCC sensor platform")
+    """Set up XCC sensor entities, now and as later polls bring new pages."""
     coordinator: XCCDataUpdateCoordinator = hass.data[DOMAIN][config_entry.entry_id]
 
-    # NEVER call async_config_entry_first_refresh() here — __init__ already ran it
-    # before forwarding platforms. A second refresh re-fetches every page and, if it
-    # races the per-page timeout (e.g. slow FVESOC1.XML), raises ConfigEntryNotReady
-    # from within this forwarded platform, leaving sensor entities unregistered
-    # (stuck "unavailable"). Read the already-loaded coordinator.data directly.
-    _LOGGER.debug(
-        "Coordinator data keys: %s",
-        list(coordinator.data.keys()) if coordinator.data else "No data",
+    def candidates() -> dict[str, dict[str, Any]]:
+        return coordinator.get_entities_by_type("sensor")
+
+    async_add_discovered(
+        coordinator, config_entry, async_add_entities, candidates, XCCSensor
     )
-
-    # Create sensor entities from the sensors data structure
-    sensors = []
-
-    # Detailed logging of coordinator data structure
-    _LOGGER.debug("=== SENSOR PLATFORM SETUP DEBUG ===")
-    _LOGGER.debug("Coordinator data type: %s", type(coordinator.data))
-    _LOGGER.debug(
-        "Coordinator data keys: %s",
-        list(coordinator.data.keys()) if coordinator.data else "No data",
-    )
-
-    if coordinator.data:
-        for key, value in coordinator.data.items():
-            if isinstance(value, dict):
-                _LOGGER.debug("Data[%s]: %d items", key, len(value))
-            else:
-                _LOGGER.debug("Data[%s]: %s", key, type(value))
-
-    sensor_entities = coordinator.get_entities_by_type("sensor")
-    _LOGGER.debug(
-        "Found %d sensor entities in coordinator.get_entities_by_type('sensor')",
-        len(sensor_entities),
-    )
-
-    # Also check the coordinator data structure directly
-    sensors_in_data = coordinator.data.get("sensors", {})
-    _LOGGER.debug(
-        "Found %d sensors in coordinator.data['sensors']", len(sensors_in_data)
-    )
-
-    if not sensor_entities and not sensors_in_data:
-        _LOGGER.warning(
-            "No sensor entities found! Checking alternative data structures..."
-        )
-        # Check if entities are stored differently
-        entities_list = coordinator.data.get("entities", [])
-        _LOGGER.debug(
-            "Found %d entities in coordinator.data['entities']", len(entities_list)
-        )
-
-        # Try to find sensors in the entities list
-        sensor_count = 0
-        for entity in entities_list:
-            entity_type = entity.get("type", "unknown")
-            if entity_type == "sensor":
-                sensor_count += 1
-        _LOGGER.debug("Found %d sensor-type entities in entities list", sensor_count)
-
-    # Use sensors from coordinator.data if available, otherwise use get_entities_by_type
-    if sensors_in_data and not sensor_entities:
-        _LOGGER.debug(
-            "Using sensors from coordinator.data['sensors'] instead of get_entities_by_type"
-        )
-        # Convert the data structure to match what the sensor creation expects
-        sensor_entities = {}
-        for entity_id, state_data in sensors_in_data.items():
-            sensor_entities[entity_id] = state_data
-        _LOGGER.debug("Converted %d sensors from coordinator data", len(sensor_entities))
-
-    for entity_id, entity_data in sensor_entities.items():
-        try:
-            # IMPORTANT: Ensure entity_data has entity_id key for sensor initialization
-            # The entity_id comes from the dictionary key, but the sensor expects it in the data
-            if isinstance(entity_data, dict) and "entity_id" not in entity_data:
-                entity_data = dict(
-                    entity_data
-                )  # Make a copy to avoid modifying original
-                entity_data["entity_id"] = entity_id
-
-            sensor = XCCSensor(coordinator, entity_data)
-            sensors.append(sensor)
-
-            # Log sensor creation with key details in a single line
-            _LOGGER.debug(
-                "✅ Sensor: %s | ID:%s | Class:%s/%s | Unit:%s | Value:%s",
-                getattr(sensor, "name", "unknown"),
-                entity_id.split('.')[-1] if '.' in entity_id else entity_id,
-                getattr(sensor, "device_class", "none") or "none",
-                getattr(sensor, "state_class", "none") or "none",
-                getattr(sensor, "native_unit_of_measurement", "none") or "none",
-                entity_data.get("state", "N/A")
-            )
-        except Exception as err:
-            # Use locals().get() to safely access entity_id in case it's not defined
-            entity_id_safe = locals().get('entity_id', 'unknown')
-            _LOGGER.error("❌ Failed to create sensor for %s: %s", entity_id_safe, err)
-            import traceback
-
-            _LOGGER.error("Full traceback: %s", traceback.format_exc())
-
-    _LOGGER.debug("=== SENSOR CREATION SUMMARY ===")
-    _LOGGER.debug("Total sensors created: %d", len(sensors))
-
-    if sensors:
-        async_add_entities(sensors)
-        _LOGGER.info("✅ Added %d XCC sensor entities to Home Assistant", len(sensors))
-    else:
-        _LOGGER.error("❌ NO SENSORS CREATED - This is the problem!")
-        _LOGGER.error("Coordinator data structure: %s", coordinator.data)
 
 
 class XCCSensor(XCCEntity, SensorEntity):

@@ -1,8 +1,7 @@
 """Regression tests for the FVE-SOC (battery SOC-curve) page.
 
 ``fvesoc.xml`` / ``FVESOC1.XML`` are not referenced from ``main.xml`` so they
-are registered explicitly (``_check_additional_pages`` + the static page
-lists). This module pins the behaviour that makes the page usable:
+are listed in ``pages.UNLISTED_PAGES``. This module pins the behaviour that makes the page usable:
 
 * the descriptor yields the 12 writable monthly ``FVE-SOCCONFIG-SOCCURVE*``
   number setpoints (unit ``%``), and
