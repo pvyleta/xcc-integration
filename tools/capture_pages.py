@@ -39,7 +39,9 @@ class Controller:
         self.cookie = ""
         self.conn = http.client.HTTPConnection(host, timeout=20)
 
-    def request(self, method: str, path: str, body: str | None = None):
+    def request(
+        self, method: str, path: str, body: str | None = None, redirects: int = 2
+    ):
         headers = {"Cookie": self.cookie} if self.cookie else {}
         if body is not None:
             headers["Content-Type"] = "application/x-www-form-urlencoded"
@@ -58,6 +60,11 @@ class Controller:
             if header.lower() == "set-cookie" and value.startswith("SoftPLC="):
                 self.cookie = value.split(";")[0]
         time.sleep(GAP_SECONDS)
+        location = response.getheader("Location") or ""
+        if response.status in (301, 302, 303) and location and redirects:
+            # The new web interface answers a good login with a redirect.
+            path = re.sub(r"^https?://[^/]+", "", location)
+            return self.request("GET", path, redirects=redirects - 1)
         return response.status, data
 
     def login(self, user: str, password: str) -> None:
@@ -96,7 +103,6 @@ def file_name(page: str) -> str:
 
 def capture(host: str, user: str, password: str) -> tuple[dict[str, bytes], list[str]]:
     xcc = Controller(host)
-    xcc.login(user, password)
     files: dict[str, bytes] = {}
     log: list[str] = []
 
@@ -114,6 +120,8 @@ def capture(host: str, user: str, password: str) -> tuple[dict[str, bytes], list
         return data
 
     try:
+        # Inside the try: a refused login still holds a session to end.
+        xcc.login(user, password)
         main = fetch("main.xml") or b""
         listed = re.findall(rb'<F\b[^>]*\bU="([^"]+)"', main)
         descriptors: list[str] = []
