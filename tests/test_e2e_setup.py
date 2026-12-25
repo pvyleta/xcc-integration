@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections import Counter
 from datetime import timedelta
 from unittest.mock import patch
@@ -15,10 +16,12 @@ from homeassistant.config_entries import SOURCE_USER, ConfigEntryState  # noqa: 
 from homeassistant.data_entry_flow import FlowResultType  # noqa: E402
 from homeassistant.helpers.translation import async_get_translations  # noqa: E402
 from pytest_homeassistant_custom_component.common import (  # noqa: E402
+    MockConfigEntry,
     async_fire_time_changed,
 )
 
 from custom_components.xcc import xcc_client  # noqa: E402
+from custom_components.xcc.config_flow import XCCConfigFlow  # noqa: E402
 from tests.ha_harness import (  # noqa: E402, F401
     ENTRY_DATA,
     IP,
@@ -38,6 +41,52 @@ USER_INPUT = {
 
 
 # --- A. Setup ---------------------------------------------------------------
+
+
+def _new_entry(hass) -> MockConfigEntry:
+    entry = MockConfigEntry(
+        domain="xcc",
+        unique_id=IP,
+        version=XCCConfigFlow.VERSION,
+        minor_version=XCCConfigFlow.MINOR_VERSION,
+        data=ENTRY_DATA,
+    )
+    entry.add_to_hass(hass)
+    return entry
+
+
+async def test_cancelled_setup_stops_instead_of_retrying(hass, fake_controller):
+    """Home Assistant cancels a setup that is still reading the controller."""
+    reading = asyncio.Event()
+
+    async def never_answers(self, page):
+        reading.set()
+        await asyncio.Event().wait()
+
+    entry = _new_entry(hass)
+    with patch.object(fake_controller, "fetch_page", never_answers):
+        setup = asyncio.create_task(hass.config_entries.async_setup(entry.entry_id))
+        await asyncio.wait_for(reading.wait(), 10)
+        setup.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await setup
+
+    assert entry.state is ConfigEntryState.SETUP_ERROR  # not SETUP_RETRY
+    assert entry.entry_id not in hass.data["xcc"]
+
+
+async def test_stray_cancellation_during_setup_is_retried(hass, fake_controller):
+    """Older cores let a CancelledError nobody asked for through to the setup."""
+    entry = _new_entry(hass)
+    with patch(
+        "custom_components.xcc.XCCDataUpdateCoordinator.async_config_entry_first_refresh",
+        side_effect=asyncio.CancelledError,
+    ):
+        await hass.config_entries.async_setup(entry.entry_id)
+
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    assert entry.entry_id not in hass.data["xcc"]
+    await hass.config_entries.async_unload(entry.entry_id)
 
 
 async def test_setup_creates_working_entities_on_every_platform(hass, xcc_setup):

@@ -2,6 +2,12 @@
 
 All notable changes to the XCC Heat Pump Controller Home Assistant integration.
 
+## [Unreleased]
+
+### 🐛 Fixed
+- When Home Assistant cancels the integration while it starts, the integration
+  stops. It used to report a connection problem and schedule a retry.
+
 ## [2.1.0] - 2026-12-24
 
 ### ⚠️ Changed entities
