@@ -93,4 +93,4 @@ Add `--user` and `--password` if yours are not `xcc`. The files contain the unit
 
 ## License
 
-MIT.
+[MIT](LICENSE)

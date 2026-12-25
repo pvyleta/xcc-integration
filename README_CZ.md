@@ -76,4 +76,4 @@ Vývojové prostředí, testy a nástroj na uložení všech stránek regulace p
 
 ## Licence
 
-MIT.
+[MIT](LICENSE)
