@@ -86,7 +86,7 @@ For a quick run without Home Assistant, install `tests/requirements-test.txt` in
 `tools/capture_pages.py` saves every page of a controller, which helps with a controller or firmware the integration does not handle yet. It needs only Python and changes nothing on the controller:
 
 ```bash
-python tools/capture_pages.py 192.168.1.100 --out capture/
+python tools/capture_pages.py 192.168.1.100 --out xcc_data/
 ```
 
 Add `--user` and `--password` if yours are not `xcc`. The files contain the unit name and location set in the controller (`SNAZEV2`, `POCASI-NAZEVMESTA`, `POCASICONFIG-LOKALITA`): blank them before you share the capture.
