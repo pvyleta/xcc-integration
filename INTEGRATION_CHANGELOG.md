@@ -4,13 +4,13 @@ All notable changes to the XCC Heat Pump Controller Home Assistant integration.
 
 ## [Unreleased]
 
-### 🐛 Fixed
+### Fixed
 - When Home Assistant cancels the integration while it starts, the integration
   stops. It used to report a connection problem and schedule a retry.
 
 ## [2.1.0] - 2026-12-24
 
-### ⚠️ Changed entities
+### Changed entities
 
 #### **Only pages the controller uses are read**
 The integration now reads the controller's own menu (`main.xml`): a page is
@@ -47,7 +47,7 @@ Outdoor temperature, controller time, error code and unit name are on every
 page; they showed up under whichever device was read first. They are now on
 the main controller device. Entity IDs are unchanged.
 
-### ✨ New
+### New
 
 - **Choose the pages to read**, at setup and under Configure. The pages the
   controller reports in use are ticked. The choice is stored as differences
@@ -67,7 +67,7 @@ the main controller device. Entity IDs are unchanged.
 - `tools/capture_pages.py`: a read-only capture of every page of a
   controller, for bug reports and test fixtures.
 
-### 🐛 Bug Fixes
+### Bug Fixes
 
 - A page that failed during the first poll got no entities until the
   integration was reloaded. Entities are now added whenever a poll first
@@ -79,7 +79,7 @@ the main controller device. Entity IDs are unchanged.
 
 ## [2.0.0] - 2026-12-23
 
-### ⚠️ Breaking changes
+### Breaking changes
 
 #### **English installs get English select options**
 With the integration language set to English, select entities still offered
@@ -165,7 +165,7 @@ button itself; pressing it sent `1` to no effect. It is now the read-only
 `sensor.xcc_flash_readwrite`; delete the leftover unavailable button. The real
 buttons send the value the controller's page defines for them.
 
-### ✨ New
+### New
 
 #### **Controller faults as one sensor**
 `binary_sensor.xcc_system_fault` turns on while the controller's own "Current
@@ -192,7 +192,7 @@ icon for it. Zones without either are not polled. The entities were built
 against pages captured from a controller with no zones in use, so writes on a
 live zone still need confirming by someone who has them.
 
-### 🐛 Bug Fixes
+### Bug Fixes
 
 #### **The scan interval set under Configure is applied**
 The polling interval was read only from the initial setup, so changing it
@@ -237,7 +237,7 @@ on an internal error before creating anything). Fetch and dead code are gone.
 
 ## [1.16.4] - 2026-12-23
 
-### 🐛 Bug Fixes
+### Bug Fixes
 
 #### **Controllers with the new AC Heating web interface connect again**
 After the controller's web interface update, a logged-out request is answered
@@ -253,7 +253,7 @@ The controller answers a write on an expired session with HTTP 200 and its
 login page, so the write was dropped while Home Assistant showed success. The
 integration now logs in again and resends the write once.
 
-### ⚠️ Changed entities
+### Changed entities
 
 #### **Four status outputs are binary sensors, not switches**
 `TUVSANITACEVYSTUP` (DHW sanitation active), `TCRVYSTUP` (DHW circulation
@@ -266,7 +266,7 @@ unchanged.
 
 ## [1.16.3] - 2026-12-04
 
-### 🐛 Bug Fixes
+### Bug Fixes
 
 #### **Configure opens again**
 On HA 2025.12 and later, the integration's Configure dialog failed with an
@@ -281,7 +281,7 @@ DEBUG now. The incomplete poll is still logged once, and
 
 ## [1.16.2] - 2026-11-22
 
-### 🐛 Bug Fixes
+### Bug Fixes
 
 #### **A slow page no longer takes the whole poll down**
 All data pages of a poll (21 on a three-circuit controller) shared one 10 s
@@ -309,7 +309,7 @@ grouping are unchanged.
 
 ## [1.16.1] - 2026-11-21
 
-### 🐛 Bug Fixes
+### Bug Fixes
 
 #### **Secondary-circuit entities say which circuit they belong to**
 Entities of circuits above 0 rendered either as the raw prop
@@ -328,7 +328,7 @@ selects). They are now named `<circuit name> <circuit 0's name>`, e.g.
 
 ## [1.16.0] - 2026-11-21
 
-### ✨ New Features
+### New Features
 
 #### **Every circuit's own settings, not just its `TO-*` props**
 Circuits above 0 now expose all their page-local props, namespaced whole:
@@ -347,7 +347,7 @@ pages showed each of them on its own register per circuit.
 - Writes to `OKRUH<n>-X` look up `TO-X` or `X`, whichever that circuit's page
   publishes, and still POST to the circuit's own page.
 
-### 🐛 Bug Fixes
+### Bug Fixes
 
 #### **Secondary-circuit entities take their circuit-0 twin's type**
 A namespaced prop whose descriptor marks it read-only, but whose register is a
@@ -359,7 +359,7 @@ orphaned in the entity registry and can be removed.
 
 ## [1.15.18] - 2026-11-20
 
-### 🐛 Bug Fixes
+### Bug Fixes
 
 #### **Shared okruh props no longer change circuit on restart**
 With two heating circuits enabled, the bare props both okruh data pages carry
@@ -379,7 +379,7 @@ next. The `xcc_page` attribute showed which page owned it.
 
 ## [1.15.17] - 2026-08-03
 
-### ✨ New Features
+### New Features
 
 #### **Per-circuit heating-circuit entities**
 Only one heating circuit ever reached Home Assistant. Every circuit's data page
@@ -412,7 +412,7 @@ Covered by `tests/test_circuit_namespacing.py` (19 tests) against a real
 
 ## [1.15.16] - 2026-07-17
 
-### ✨ New Features
+### New Features
 
 #### **Self-reported data-gathering alert**
 A flaky controller can keep dropping some data pages while a poll still
@@ -502,7 +502,7 @@ descriptor→data→device pipeline end to end.
 
 ## [1.15.12] - 2026-06-28
 
-### ✨ New Features
+### New Features
 
 #### **FVE-SOC Page (PV battery SOC curve)**
 - **ADDED**: `fvesoc.xml` / `FVESOC1.XML` page discovery and integration. It is not referenced from `main.xml`, so it is registered explicitly via `_check_additional_pages` and the static page lists.
@@ -510,17 +510,17 @@ descriptor→data→device pipeline end to end.
 - **ADDED**: `set_value` routing so SOC-curve writes target `FVESOC1.XML` instead of being misrouted to `FVE4.XML`.
 - **ADDED**: `tests/sample_data/fvesoc.xml` + `FVESOC1.XML` fixtures and `tests/test_fvesoc_pages.py` regression tests.
 
-### 🧹 Housekeeping
+### Housekeeping
 - **FIXED**: README rot — removed stale MQTT install/integration sections (the MQTT path no longer exists), updated HACS instructions, refreshed the module list.
 - **DOCS**: Flagged the partially/fully broken standalone tools (`xcc_scraper.py`, `xcc_cli.py`) while keeping them; added a project `CLAUDE.md`.
 
 ## [1.12.1] - 2025-08-13
 
-### 🎯 Feature Release: NAST Page Integration
+### Feature Release: NAST Page Integration
 
 This release adds the previously undiscovered `nast.xml` page, providing advanced heat pump settings and controls.
 
-### ✨ New Features
+### New Features
 
 #### **NAST Page Integration**
 - **ADDED**: `nast.xml` (Heat Pump Settings) page discovery and integration
@@ -529,14 +529,14 @@ This release adds the previously undiscovered `nast.xml` page, providing advance
 - **IMPROVED**: Complete XCC system coverage including professional settings
 
 #### **New Entity Categories**
-- **🌡️ Sensor Corrections**: 12 temperature sensor calibration controls (B0-I, B4-I, etc.)
-- **🏠 Multi-Zone Controls**: 16 zone temperature offset controls (MZO-ZONA0-OFFSET through MZO-ZONA15-OFFSET)
-- **🔧 Power Management**: 22 power restriction controls (global, time-based, external, thermal)
-- **🔄 Heat Pump Controls**: 10 heat pump unit on/off switches (TCODSTAVENI0-9)
-- **💾 System Management**: 10 backup/restore buttons and configuration controls
-- **📋 Circuit Priorities**: Priority settings for heating circuits
+- **Sensor Corrections**: 12 temperature sensor calibration controls (B0-I, B4-I, etc.)
+- **Multi-Zone Controls**: 16 zone temperature offset controls (MZO-ZONA0-OFFSET through MZO-ZONA15-OFFSET)
+- **Power Management**: 22 power restriction controls (global, time-based, external, thermal)
+- **Heat Pump Controls**: 10 heat pump unit on/off switches (TCODSTAVENI0-9)
+- **System Management**: 10 backup/restore buttons and configuration controls
+- **Circuit Priorities**: Priority settings for heating circuits
 
-### 📊 Impact
+### Impact
 
 #### **Entity Count Improvements**
 - **Before**: ~858 entities (v1.12.0)
@@ -551,25 +551,25 @@ This release adds the previously undiscovered `nast.xml` page, providing advance
 - **Heat Pump Control**: Individual on/off control for multiple heat pump units
 - **System Administration**: Backup and restore system configurations
 
-### 🎯 User Impact
+### User Impact
 
 #### **New Entities Available**
-- ✅ `number.xcc_b0_i` - Sensor B0 temperature correction
-- ✅ `number.xcc_offsetbaz` - Pool temperature offset
-- ✅ `number.xcc_mzo_zona0_offset` - Multi-zone 0 temperature offset
-- ✅ `number.xcc_omezenivykonuglobalni` - Global power restriction (%)
-- ✅ `select.xcc_tcodstaveni0` - Heat pump I on/off control
-- ✅ `button.xcc_flash_readwrite` - System backup/restore
-- ✅ And 139 more advanced heat pump settings
+- `number.xcc_b0_i` - Sensor B0 temperature correction
+- `number.xcc_offsetbaz` - Pool temperature offset
+- `number.xcc_mzo_zona0_offset` - Multi-zone 0 temperature offset
+- `number.xcc_omezenivykonuglobalni` - Global power restriction (%)
+- `select.xcc_tcodstaveni0` - Heat pump I on/off control
+- `button.xcc_flash_readwrite` - System backup/restore
+- And 139 more advanced heat pump settings
 
 #### **Professional Features**
-- ✅ **Sensor Calibration**: Correct temperature readings for optimal performance
-- ✅ **Power Optimization**: Manage electricity consumption and costs
-- ✅ **Multi-Zone Comfort**: Fine-tune heating for different areas
-- ✅ **System Reliability**: Backup and restore configurations
-- ✅ **Advanced Control**: Professional-level heat pump management
+- **Sensor Calibration**: Correct temperature readings for optimal performance
+- **Power Optimization**: Manage electricity consumption and costs
+- **Multi-Zone Comfort**: Fine-tune heating for different areas
+- **System Reliability**: Backup and restore configurations
+- **Advanced Control**: Professional-level heat pump management
 
-### 🔄 Migration
+### Migration
 
 #### **Automatic**
 - No configuration changes required
@@ -582,7 +582,7 @@ This release adds the previously undiscovered `nast.xml` page, providing advance
 3. **Review** new advanced controls and add to dashboards as needed
 4. **Configure** sensor corrections and power restrictions as desired
 
-### 🧪 Testing
+### Testing
 
 #### **Comprehensive Validation**
 - **4 new tests** specifically for NAST page integration
@@ -594,11 +594,11 @@ This release adds the previously undiscovered `nast.xml` page, providing advance
 
 ## [1.12.0] - 2025-08-13
 
-### 🎉 Major Release: Complete Entity Coverage & Platform Stability
+### Major Release: Complete Entity Coverage & Platform Stability
 
 This release resolves critical issues with missing entities and platform setup failures, providing comprehensive coverage of XCC controller capabilities.
 
-### 🔧 Critical Fixes
+### Critical Fixes
 
 #### **Missing Number Entities Resolved**
 - **FIXED**: Number platform setup failure causing 0 number entities despite 109 being available
@@ -611,7 +611,7 @@ This release resolves critical issues with missing entities and platform setup f
 - **ADDED**: Support for visibility condition parsing (configurable)
 - **IMPROVED**: Maximum entity coverage approach for Home Assistant integration
 
-### ✨ New Features
+### New Features
 
 #### **Enhanced Sample Data & Testing**
 - **ADDED**: Real XCC controller data in sample files (200KB+ of actual data)
@@ -625,7 +625,7 @@ This release resolves critical issues with missing entities and platform setup f
 - **ADDED**: Comprehensive logging for troubleshooting
 - **IMPROVED**: Platform setup resilience and stability
 
-### 📊 Impact
+### Impact
 
 #### **Entity Coverage Improvements**
 - **Before**: ~661 entities (with visibility filtering)
@@ -643,24 +643,24 @@ This release resolves critical issues with missing entities and platform setup f
 - **Coverage**: Real XCC data validation, platform setup testing, visibility handling
 - **Verification**: All 13 tests passing with real controller data
 
-### 🎯 User Impact
+### User Impact
 
 #### **New Entities Available**
 After upgrading to v1.12.0, users will see:
-- ✅ `number.xcc_tuvminimalni` - TUV Minimum Temperature
-- ✅ `number.xcc_tuvpozadovana` - TUV Requested Temperature  
-- ✅ `number.xcc_ttuv` - TUV Current Temperature
-- ✅ ~109 total number entities (previously 0)
-- ✅ ~197 additional entities with visibility conditions
-- ✅ Complete coverage of XCC system capabilities
+- `number.xcc_tuvminimalni` - TUV Minimum Temperature
+- `number.xcc_tuvpozadovana` - TUV Requested Temperature  
+- `number.xcc_ttuv` - TUV Current Temperature
+- ~109 total number entities (previously 0)
+- ~197 additional entities with visibility conditions
+- Complete coverage of XCC system capabilities
 
 #### **Improved Reliability**
-- ✅ No more platform setup timeout errors
-- ✅ No more `ConfigEntryNotReady` exceptions
-- ✅ Faster, more reliable integration startup
-- ✅ Better error handling and recovery
+- No more platform setup timeout errors
+- No more `ConfigEntryNotReady` exceptions
+- Faster, more reliable integration startup
+- Better error handling and recovery
 
-### 🔄 Migration
+### Migration
 
 #### **Automatic**
 - No configuration changes required
@@ -673,7 +673,7 @@ After upgrading to v1.12.0, users will see:
 3. **Verify** `number.xcc_tuvminimalni` and other missing entities appear
 4. **Review** new entities and configure dashboards as needed
 
-### 🐛 Bug Fixes
+### Bug Fixes
 
 - Fixed number platform setup timeout causing missing entities
 - Fixed visibility condition handling for conditional entities
@@ -681,7 +681,7 @@ After upgrading to v1.12.0, users will see:
 - Fixed sample data containing login pages instead of real data
 - Fixed entity parsing to respect data availability over UI visibility
 
-### 🔧 Technical Improvements
+### Technical Improvements
 
 - Enhanced descriptor parser with visibility condition support
 - Improved coordinator entity processing and data structuring
