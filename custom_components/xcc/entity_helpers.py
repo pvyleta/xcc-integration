@@ -298,7 +298,7 @@ def infer_entity_type_from_attributes(entity: dict[str, Any]) -> str:
     if data_type == "numeric":
         return "numbers" if is_settable else "sensors"
     if element_type in ("INPUT", "SELECT"):
-        return "numbers" if data_type == "numeric" else "selects"
+        return "selects"
     return "sensors"
 
 
