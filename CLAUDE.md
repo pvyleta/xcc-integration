@@ -29,6 +29,14 @@ The same `tests/` dir is run by both CI jobs. HA-dependent tests guard themselve
 
 **End-to-end tests are the ones that catch dead features.** `tests/ha_harness.py` sets the integration up in a real Home Assistant with only HTTP faked (`xcc_setup`, `fake_controller`; pages from `tests/sample_data`, every request recorded), and `tests/pipeline.py` runs the samples through parser → overrides → `process_entities` without HA objects. `tests/sample_data/` is an old partial capture; `tests/sample_data/live/` is every page of one controller (`FakeClient.sample_dir = LIVE_SAMPLE_DATA`, see `test_e2e_live_pages.py`) and is the one to use for anything about menus, blocks or pages. A new setting, entity type or write path gets a test there (`test_e2e_*.py`), asserting on entity states, registry entries or the POST that left. Do not test a copy of the logic pasted into the test, and do not grep source text: such tests passed for years while 252 controls could not write and the Configure scan interval did nothing. `pytest.ini` is `[pytest]` (it was ignored as `[tool:pytest]`), so `asyncio_mode = auto` and the markers apply.
 
+## Claude review of pull requests
+
+`.github/workflows/claude-review.yml` runs Claude Code's `/code-review` on a pull request from a branch of this repository when it is opened, reopened or marked ready, and again when the owner or a collaborator comments exactly `@claude review`. Later pushes do not start it. What it looks for is in [REVIEW.md](REVIEW.md), read from `main`: when a bug gets past the review, add the check there.
+
+- **Pull requests from forks are never reviewed by the job**, also not on the owner's comment: the job holds a token, and their text and code are written by outsiders. Read those diffs in a Claude session instead. Don't turn on `allow_fork_prs`, don't switch to `pull_request_target`, and don't add tools that run code or read comments.
+- Findings arrive as inline comments from `github-actions`. Run pages are public, so the report is off: a green run without comments means either no findings or a review that could not do its work.
+- It signs in with the repository secret `CLAUDE_CODE_OAUTH_TOKEN` and uses the owner's Claude subscription. The token lasts a year. To renew: run `claude setup-token`, then paste the result under GitHub > Settings > Secrets and variables > Actions.
+
 ## Releasing (tag-driven, version-locked)
 
 1. Bump `version` in `custom_components/xcc/manifest.json`.
