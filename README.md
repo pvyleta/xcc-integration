@@ -32,7 +32,7 @@ These are under **Configure** on the integration's page.
 | Scan interval | Seconds between two reads of the controller: 10 to 3600, 120 by default |
 | Language | Language of entity names and select options. Entity IDs stay the same, but automations that set a select by its text need the text in the new language |
 | Pages to read | Unticking a page removes its entities; ticking it again brings them back under the same IDs |
-| Regenerate entity IDs | One-time rename of old entity IDs that contain the controller's IP address. Renamed entities start with an empty history |
+| Regenerate entity IDs | Renames every entity to its standard `xcc_` ID, once. Meant for old IDs that contain the controller's IP address, but it also replaces entity IDs you chose yourself. Renamed entities start with an empty history |
 
 ## Entities
 

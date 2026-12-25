@@ -32,7 +32,7 @@ Najdete je na stránce integrace v její konfiguraci (tlačítko s ozubeným kol
 | Interval skenování | Počet sekund mezi dvěma čteními regulace: 10 až 3600, výchozí je 120 |
 | Jazyk | Jazyk názvů entit a voleb ve výběrech. ID entit se nemění, ale automatizace, které nastavují výběr podle textu, potřebují text v novém jazyce |
 | Stránky ke čtení | Odškrtnutím stránky zmizí její entity, po opětovném zaškrtnutí se vrátí pod stejnými ID |
-| Přegenerovat ID entit | Jednorázové přejmenování starých ID, která obsahují IP adresu regulace. Přejmenované entity začnou s prázdnou historií |
+| Přegenerovat ID entit | Jednorázově vrátí všem entitám standardní ID `xcc_`. Je určené pro stará ID, která obsahují IP adresu regulace, ale přepíše i ID, která jste si zvolili sami. Přejmenované entity začnou s prázdnou historií |
 
 ## Entity
 
