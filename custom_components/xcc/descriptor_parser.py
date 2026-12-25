@@ -1385,20 +1385,12 @@ class XCCDescriptorParser:
 
         # Energy related entities
         elif "generated" in entity_lower or "energy" in entity_lower:
-            if "today" in entity_lower:
-                config.update({
-                    "unit": "kWh",
-                    "device_class": "energy",
-                    "state_class": "total_increasing",
-                    "icon": "mdi:solar-power",
-                })
-            else:
-                config.update({
-                    "unit": "kWh",
-                    "device_class": "energy",
-                    "state_class": "total_increasing",
-                    "icon": "mdi:solar-power",
-                })
+            config.update({
+                "unit": "kWh",
+                "device_class": "energy",
+                "state_class": "total_increasing",
+                "icon": "mdi:solar-power",
+            })
 
         # Voltage entities
         elif "voltage" in entity_lower or "volt" in entity_lower:
