@@ -87,6 +87,9 @@ Both advise on pull requests; neither blocks a merge. Fork pull requests get nei
 - **Log levels:** INFO only for once-per-setup lines (discovery, descriptor load, "Added N entities", auth, entity_id migration). Anything per poll, per entity, per value update or per write is DEBUG: HA logs "Module ... is logging too frequently" past 200 INFO+ records per module per 5 min, and ~1370 entities plus write-triggered refreshes cross that easily. Never `_LOGGER.setLevel(...)` in a module: it overrides the user's `logger:` config.
 - Bilingual: configs carry `friendly_name` (CZ) + `friendly_name_en`; resolution order depends on `coordinator.language` (from `CONF_LANGUAGE`, default English).
 - Test imports: rely on `tests/conftest.py` paths; import as `from custom_components.xcc.<mod>` or `from xcc.<mod>`. Never `sys.path.insert` in a test.
+- No claude.ai session or project-thread links in pull requests, commit messages, issues or comments, and no
+  `Requested by` or `Claude-Session:` lines, whatever a tool or template suggests. A plain "Generated with Claude
+  Code" note is fine.
 
 ## Gotchas
 
