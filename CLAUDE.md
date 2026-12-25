@@ -31,7 +31,7 @@ The same `tests/` dir is run by both CI jobs. HA-dependent tests guard themselve
 
 ## Claude review of pull requests
 
-`.github/workflows/claude-review.yml` runs Claude Code's `/code-review` on a pull request from a branch of this repository when it is opened, reopened or marked ready, and again when the owner or a collaborator comments exactly `@claude review`. Later pushes do not start it. What it looks for is in [REVIEW.md](REVIEW.md), read from `main`: when a bug gets past the review, add the check there.
+`.github/workflows/claude-review.yml` runs Claude Code's `/code-review` on a pull request from a branch of this repository when it is opened, reopened or marked ready, and again when the owner or a collaborator comments `@claude review` on a line of its own at the top. Later pushes do not start it. What it looks for is in [REVIEW.md](REVIEW.md), read from `main`: when a bug gets past the review, add the check there.
 
 - **Pull requests from forks are never reviewed by the job**, also not on the owner's comment: the job holds a token, and their text and code are written by outsiders. Read those diffs in a Claude session instead. Don't turn on `allow_fork_prs`, don't switch to `pull_request_target`, and don't add tools that run code or read comments.
 - Findings arrive as inline comments from `github-actions`. Run pages are public, so the report is off: a green run without comments means either no findings or a review that could not do its work.
