@@ -72,11 +72,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         # Clean up coordinator from hass data
         hass.data[DOMAIN].pop(entry.entry_id)
         raise ConfigEntryNotReady(f"Timeout fetching initial data: {err}") from err
-    except asyncio.CancelledError as err:
-        _LOGGER.error("Request cancelled during initial data fetch: %s", err)
-        # Clean up coordinator from hass data
+    except asyncio.CancelledError:
+        # Home Assistant is stopping this setup: not a connection problem, no retry.
         hass.data[DOMAIN].pop(entry.entry_id)
-        raise ConfigEntryNotReady(f"Request cancelled during initial data fetch: {err}") from err
+        raise
     except ConfigEntryAuthFailed:
         # Home Assistant asks for the credentials again (config flow reauth).
         hass.data[DOMAIN].pop(entry.entry_id)
