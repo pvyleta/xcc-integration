@@ -14,7 +14,7 @@ jobs:
       (github.event_name == 'pull_request' && !github.event.pull_request.draft
       && github.event.pull_request.head.repo.full_name == github.repository)
       || (github.event.issue.pull_request
-      && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+      && contains(fromJSON('["OWNER", "COLLABORATOR"]'), github.event.comment.author_association)
       && (github.event.comment.body == '@claude review'
       || startsWith(github.event.comment.body, fromJSON('"@claude review\n"'))
       || startsWith(github.event.comment.body, fromJSON('"@claude review\r\n"'))))
@@ -27,21 +27,29 @@ jobs:
       contents: read
       pull-requests: write
       issues: read
+    env:
+      PR: ${{ github.event.pull_request.number || github.event.issue.number }}
     steps:
+      # A comment event does not say where the pull request comes from
+      - name: Refuse pull requests from forks
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.repo.full_name)" = "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
       # Full history: /code-review reads REVIEW.md from origin/main
       - uses: actions/checkout@v6
         with:
-          ref: refs/pull/${{ github.event.pull_request.number || github.event.issue.number }}/head
+          ref: refs/pull/${{ env.PR }}/head
           fetch-depth: 0
+          persist-credentials: false
       - run: git remote set-head origin main
       - uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # The job's own token: limited to the permissions above, no GitHub App needed
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          # Also stops a fork's pull request when the owner comments on it
+          # Second guard, after the first step
           allow_fork_prs: "false"
-          prompt: /code-review medium --comment ${{ github.event.pull_request.number || github.event.issue.number }}
+          prompt: /code-review medium --comment ${{ env.PR }}
           # The action starts its inline-comment server only when this tool is named.
           # Disallowed: whatever could bring in comments or pages written by outsiders
           claude_args: >-
