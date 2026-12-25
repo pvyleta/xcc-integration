@@ -241,11 +241,8 @@ for _i in range(10):
 # settings or installation-time configuration.  We expose them as switches in HA to allow
 # advanced users to control hidden features.
 #
-# Found by running: python find_hidden_switches.py
-# Total hidden switches found: 217 across all pages
-#
-# Only the most useful/safe ones are exposed here. Others remain hidden to avoid
-# accidental misconfiguration.
+# Only the most useful/safe ones are listed here. The others become switches that are
+# disabled by default (entity_helpers.is_undocumented_switch).
 HIDDEN_SWITCHES: dict = {
     # Cooling mode configuration - enables reversible heat pump operation
     "TO-CONFIG-CHLAZENI": {

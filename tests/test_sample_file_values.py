@@ -1,30 +1,23 @@
 """Test entity value updates using real sample files from XCC controller."""
 
-import pytest
-import sys
-import os
-from pathlib import Path
 import logging
+from pathlib import Path
+
+import pytest
+
+from tests.module_loader import load_module
 
 # Set up logging for tests
 logging.basicConfig(level=logging.INFO)
 _LOGGER = logging.getLogger(__name__)
 
-# Add the project root to the path
 project_root = Path(__file__).parent.parent
-sys.path.insert(0, str(project_root))
 
 
 def test_entity_values_from_sample_files():
     """Test that entity values are correctly extracted from real XCC sample files."""
     
-    # Import the modules we need to test
-    try:
-        from xcc_client import parse_xml_entities
-        sys.path.insert(0, str(project_root / "custom_components" / "xcc"))
-        from descriptor_parser import XCCDescriptorParser
-    except ImportError as e:
-        pytest.skip(f"Cannot import required modules: {e}")
+    parse_xml_entities = load_module("xcc_client").parse_xml_entities
     
     # Find sample data directory
     sample_dirs = [
@@ -64,8 +57,7 @@ def test_entity_values_from_sample_files():
     entities_without_values = []
     
     for entity in entities:
-        # IMPORTANT: Standalone xcc_client.py uses "value" field, integration uses "state" field
-        state_value = entity.get("value", "") or entity.get("state", "")
+        state_value = entity.get("state", "")
         entity_id = entity.get("entity_id", entity.get("prop", "unknown"))
 
         if state_value is not None and str(state_value).strip():
@@ -87,7 +79,6 @@ def test_entity_values_from_sample_files():
         state = entity["state"]
         entity_id = entity["entity_id"]
         unit = entity["attributes"].get("unit", "")
-        # Handle both standalone and integration entity formats
         field_name = entity["attributes"].get("field_name", entity.get("prop", "unknown"))
         
         value_display = f"{state} {unit}".strip()
@@ -149,11 +140,7 @@ def test_entity_values_from_sample_files():
 def test_coordinator_value_processing_with_sample_files():
     """Test that the coordinator properly processes values from sample files."""
     
-    # Import the modules we need to test
-    try:
-        from xcc_client import parse_xml_entities
-    except ImportError as e:
-        pytest.skip(f"Cannot import required modules: {e}")
+    parse_xml_entities = load_module("xcc_client").parse_xml_entities
     
     # Find sample data directory
     sample_dirs = [
@@ -192,8 +179,7 @@ def test_coordinator_value_processing_with_sample_files():
     }
     
     for entity in entities:
-        # Extract values - handle both standalone and integration formats
-        state_value = entity.get("value", "") or entity.get("state", "")
+        state_value = entity.get("state", "")
         entity_id = entity.get("entity_id", entity.get("prop", "unknown"))
         attributes = entity.get("attributes", {})
         field_name = attributes.get("field_name", entity.get("prop", "unknown"))
