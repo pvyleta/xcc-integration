@@ -101,6 +101,42 @@ jobs:
           files: ./coverage.xml
           fail_ci_if_error: false
 
+      - name: Keep coverage for the SonarQube scan
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: coverage.xml
+          retention-days: 1
+
+  # Not for pull requests from forks: GitHub gives those no id-token. Not needed for a release.
+  # Settings: sonar-project.properties.
+  sonar:
+    name: SonarQube scan
+    needs: test-ha
+    if: >-
+      github.ref == 'refs/heads/main'
+      || (github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.actor != 'dependabot[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # signs in to SonarQube Cloud, so no secret is stored
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # new code is told from old by the history
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: coverage
+
+      - uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
+
+      - uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+
   verify-manifest:
     name: Verify manifest version matches tag
     if: startsWith(github.ref, 'refs/tags/v')

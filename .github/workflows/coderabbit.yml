@@ -1,0 +1,34 @@
+# Asks CodeRabbit to review a pull request on every push (why: .coderabbit.yaml). It ignores comments from bots, so the
+# comment is posted with the owner's token. Pull requests from forks get no secrets and are skipped: comment
+# "@coderabbitai review" on those by hand.
+name: CodeRabbit
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: coderabbit-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  ask:
+    if: >-
+      !github.event.pull_request.draft
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Post the review request
+        env:
+          GH_TOKEN: ${{ secrets.CODERABBIT_TRIGGER_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::CODERABBIT_TRIGGER_TOKEN is not set. Comment @coderabbitai review by hand."
+            exit 0
+          fi
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body='@coderabbitai review' --silent

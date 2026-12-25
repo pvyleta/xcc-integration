@@ -37,6 +37,13 @@ The same `tests/` dir is run by both CI jobs. HA-dependent tests guard themselve
 
 `const.VERSION` is read dynamically from `manifest.json` at import — manifest is the single source of truth.
 
+## SonarQube and CodeRabbit
+
+Both advise on pull requests; neither blocks a merge. Fork pull requests get neither by themselves, because the jobs need rights GitHub withholds from forks.
+
+- **SonarQube Cloud** ([project](https://sonarcloud.io/project/overview?id=pvyleta_xcc-integration)): job `sonar` in `ci.yml`, with the coverage from `test-ha`. It signs in through GitHub OIDC, so there is no token to renew. Scope and ignored rules, each with its reason, are in `sonar-project.properties`. Automatic Analysis must stay off in the SonarQube project (Administration > Analysis Method): with it on, the CI scan fails.
+- **CodeRabbit**: settings in `.coderabbit.yaml`. Below 10 stars it reviews only when asked, and it ignores bots, so `coderabbit.yml` posts `@coderabbitai review` on every push with the owner's fine-grained token `CODERABBIT_TRIGGER_TOKEN` (this repository, Pull requests: read and write). Without the secret the job only warns. On a fork's pull request, post the comment by hand.
+
 ## Architecture (the integration)
 
 - **Pages come from the controller, not from a list** ([pages.py](custom_components/xcc/pages.py), pure). `main.xml` is the menu: one `<F U="tuv1.xml">` per page with its enable bit (`INPUTV`), name and icon. A *descriptor* page (lowercase) carries type/UI metadata and names its own *data* pages: `<block data="TUV12">` is filled from `TUV12.XML`; per-instance pages append the index of their address (`okruh.xml?page=2` → `OKRUH12/22/32.XML`). Nothing is found by probing. Pages `main.xml` does not list are in `UNLISTED_PAGES` (`stavjed`, `nast`, `fveinv`, `fvesoc`); data pages no block names in `EXTRA_DATA_PAGES`.

@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+#
+# CodeRabbit advises on pull requests and never blocks one. Below 10 GitHub stars its free plan reviews only when
+# asked: .github/workflows/coderabbit.yml asks on every push.
+language: en-US
+
+reviews:
+  profile: chill
+  auto_review:
+    enabled: true
+    drafts: false
+  commit_status: false
+  request_changes_workflow: false
+  review_status: true
+  # Its summary would be written into the pull request's description
+  high_level_summary: false
+  poem: false
+  in_progress_fortune: false
+  suggested_reviewers: false
+  auto_apply_labels: false
+  # Captured controller pages and generated output
+  path_filters:
+    - "!tests/sample_data/**"
+    - "!fresh_tuv_data/**"
+    - "!hidden_switches_report.txt"
+
+knowledge_base:
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - CLAUDE.md
+      - REVIEW.md
+
+chat:
+  auto_reply: true
