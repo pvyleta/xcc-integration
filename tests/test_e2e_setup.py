@@ -43,14 +43,7 @@ USER_INPUT = {
 # --- A. Setup ---------------------------------------------------------------
 
 
-async def test_cancelled_setup_stops_instead_of_retrying(hass, fake_controller):
-    """Home Assistant cancels a setup that is still reading the controller."""
-    reading = asyncio.Event()
-
-    async def never_answers(self, page):
-        reading.set()
-        await asyncio.Event().wait()
-
+def _new_entry(hass) -> MockConfigEntry:
     entry = MockConfigEntry(
         domain="xcc",
         unique_id=IP,
@@ -59,7 +52,18 @@ async def test_cancelled_setup_stops_instead_of_retrying(hass, fake_controller):
         data=ENTRY_DATA,
     )
     entry.add_to_hass(hass)
+    return entry
 
+
+async def test_cancelled_setup_stops_instead_of_retrying(hass, fake_controller):
+    """Home Assistant cancels a setup that is still reading the controller."""
+    reading = asyncio.Event()
+
+    async def never_answers(self, page):
+        reading.set()
+        await asyncio.Event().wait()
+
+    entry = _new_entry(hass)
     with patch.object(fake_controller, "fetch_page", never_answers):
         setup = asyncio.create_task(hass.config_entries.async_setup(entry.entry_id))
         await asyncio.wait_for(reading.wait(), 10)
@@ -69,6 +73,20 @@ async def test_cancelled_setup_stops_instead_of_retrying(hass, fake_controller):
 
     assert entry.state is ConfigEntryState.SETUP_ERROR  # not SETUP_RETRY
     assert entry.entry_id not in hass.data["xcc"]
+
+
+async def test_stray_cancellation_during_setup_is_retried(hass, fake_controller):
+    """Older cores let a CancelledError nobody asked for through to the setup."""
+    entry = _new_entry(hass)
+    with patch(
+        "custom_components.xcc.XCCDataUpdateCoordinator.async_config_entry_first_refresh",
+        side_effect=asyncio.CancelledError,
+    ):
+        await hass.config_entries.async_setup(entry.entry_id)
+
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    assert entry.entry_id not in hass.data["xcc"]
+    await hass.config_entries.async_unload(entry.entry_id)
 
 
 async def test_setup_creates_working_entities_on_every_platform(hass, xcc_setup):
