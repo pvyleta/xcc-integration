@@ -210,7 +210,7 @@ def test_pocasi_dobaplatnosti_row_prop_end_to_end():
     descriptor_parser = _load_descriptor_parser()
     parser = descriptor_parser.XCCDescriptorParser()
 
-    # Mirrors the structure of fresh_tuv_data/descriptors/pocasi.xml: a row whose
+    # Mirrors the structure of tests/sample_data/live/pocasi.xml: a row whose
     # own prop is the date string, with typed children (number/icon) for sub-fields.
     xml_content = '''<?xml version="1.0" encoding="UTF-8"?>
     <page>

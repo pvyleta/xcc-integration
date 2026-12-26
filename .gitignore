@@ -4,14 +4,10 @@ __pycache__/
 *.so
 venv/
 test_venv/
-scraper_venv/
 .pytest_cache/
 
-# XCC live data cache (regenerated from controller)
+# Captures of a controller (tools/capture_pages.py); they can name its owner
 xcc_data/
-
-# Field database (auto-generated)
-field_database.json
 
 # Log files
 *.log

@@ -23,7 +23,7 @@ Everything else is a nit. Report at most five.
 - A dict, set or page order decides who owns a prop: the order is the same after every restart.
 - A new setting, entity type or write path has an end-to-end test in `tests/test_e2e_*.py` that checks the entity state, the registry or the request that left. A test that holds a pasted copy of the logic, or searches source text, proves nothing: report it.
 - `strings.json` changed: `translations/en.json` matches it, and the other languages have the key.
-- Something users notice changed: `INTEGRATION_CHANGELOG.md` says so (`CHANGELOG.md` is for the command line tool).
+- Something users notice changed: `INTEGRATION_CHANGELOG.md` says so.
 - CLAUDE.md still tells the truth after the change.
 
 ## Easy to get wrong here
@@ -42,8 +42,7 @@ If a finding rests on a Home Assistant API being changed or removed, name the re
 ## Do not report
 
 - What CI already checks: formatting, lint, syntax, failing tests, hassfest, HACS.
-- Copied code in the root tools (`xcc_cli.py`, `xcc_client.py`, `xcc_scraper.py`), and their broken parts listed in CLAUDE.md.
-- Captured pages in `tests/sample_data/` and `fresh_tuv_data/`, except for private data.
+- Captured pages in `tests/sample_data/`, except for private data.
 - A changed version in `manifest.json`, or a missing version bump: releases are a separate step.
 - Style or wording.
 

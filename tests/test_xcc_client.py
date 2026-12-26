@@ -4,6 +4,8 @@ import pytest
 import os
 import xml.etree.ElementTree as ET
 
+from tests.module_loader import load_module
+
 def test_sample_data_parsing(sample_data_dir):
     """Test that sample XML data can be parsed."""
     xml_files = ["biv.xml", "fve.xml", "okruh.xml", "spot.xml", "stavjed.xml", "tuv1.xml"]
@@ -73,15 +75,5 @@ def test_xml_encoding(sample_data_dir):
             assert len(content) > 0, f"Empty content in {xml_file}"
 
 def test_xcc_client_import():
-    """Test that XCC client can be imported."""
-    try:
-        # Try to import the XCC client
-        import sys
-        import os
-        sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
-        
-        # This should work without Home Assistant dependencies
-        from xcc_client import XCCClient
-        assert XCCClient is not None, "XCCClient class not found"
-    except ImportError as e:
-        pytest.skip(f"XCC client import failed: {e}")
+    """The client loads without Home Assistant."""
+    assert load_module("xcc_client").XCCClient is not None

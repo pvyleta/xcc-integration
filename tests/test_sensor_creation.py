@@ -102,16 +102,7 @@ def test_sensor_creation_with_sample_data():
     select_count = 0
     
     for entity in entities:
-        # IMPORTANT: Check both standalone and integration entity structures
-        # Standalone xcc_client.py: {"prop": "SVENKU", ...}
-        # Integration xcc_client.py: {"attributes": {"field_name": "SVENKU"}, ...}
-        prop = entity.get("prop", "")
-        if not prop:
-            # Try integration format
-            attributes = entity.get("attributes", {})
-            prop = attributes.get("field_name", "")
-
-        prop = prop.upper()
+        prop = entity.get("attributes", {}).get("field_name", "").upper()
 
         # Skip entities without proper property names
         if not prop:

@@ -4,9 +4,9 @@ Guidance for working in this repo. Keep it current when architecture or workflow
 
 ## What this is
 
-A **Home Assistant custom integration** (`custom_components/xcc/`, domain `xcc`) for AC Heating **XCC heat pump controllers** (with PV). It polls the controller over local HTTP, auto-discovers ~470 fields across ~8 pages, and exposes them as HA entities (sensor / binary_sensor / switch / number / select / button). Bilingual EN/CZ. Distributed via HACS; `quality_scale: silver`, `iot_class: local_polling`.
+A **Home Assistant custom integration** (`custom_components/xcc/`, domain `xcc`) for AC Heating **XCC heat pump controllers** (with PV). It polls the controller over local HTTP, auto-discovers ~470 fields across ~8 pages, and exposes them as HA entities (sensor / binary_sensor / switch / number / select / button / time). Bilingual EN/CZ. Distributed via HACS; `quality_scale: silver`, `iot_class: local_polling`.
 
-Plus separate **standalone tooling at repo root** — `xcc_cli.py`, `xcc_scraper.py`, `find_hidden_switches.py` — used for exploring controllers and discovering fields. These do **not** share code with the integration (see Tooling caveats).
+One tool besides the integration: `tools/capture_pages.py`, which saves every page of a controller (see [Scraping pages](#scraping-pages-from-a-live-controller)).
 
 ## Commands
 
@@ -22,7 +22,6 @@ pytest tests/ -v --tb=short --cov=custom_components/xcc --cov-report=xml
 
 ruff check . && ruff format --check .          # lint (non-blocking in CI)
 python -m compileall -q custom_components/xcc tests   # syntax gate
-python find_hidden_switches.py                  # regenerate hidden_switches_report.txt (offline)
 ```
 
 The same `tests/` dir is run by both CI jobs. HA-dependent tests guard themselves with `pytest.importorskip("homeassistant")` so they collect-skip under the no-HA unit job. Tests that lack a sample file or parser call `pytest.skip(...)` rather than fail.
@@ -74,7 +73,7 @@ Both advise on pull requests; neither blocks a merge. Fork pull requests get nei
 - **Canonical entity_id is `xcc_<slugified_prop>`.** Every platform forces `self.entity_id` explicitly to avoid HA baking the controller IP into the slug. `format_entity_id_suffix` does the slug but does **not** add the `xcc_` prefix — callers prepend it. Since the prop is the only key, any two pages publishing the same prop collide (see heating circuits above) — namespace at the prop, never at the entity_id.
 - **unique_id is always `f"{ip_address}_{base_entity_id}"`** (namespaces multiple controllers; `async_regenerate_entity_ids` parses it).
 - `_attr_has_entity_name = True` everywhere; `_attr_name` is set to `None` when the feature name equals the device name.
-- **Manual metadata fixes go through one table:** `DESCRIPTOR_OVERRIDES` in const.py = `STATUS_XML_DESCRIPTOR` + `HIDDEN_SWITCHES` + `HIDDEN_BINARY_SENSORS` + `READ_ONLY_PINS` + `MZONA_DESCRIPTOR`, merged over descriptor output. Don't scatter type fixes elsewhere. To expose a hidden switch: find it in `hidden_switches_report.txt`, add to `HIDDEN_SWITCHES` (see [HIDDEN_SWITCHES.md](HIDDEN_SWITCHES.md)).
+- **Manual metadata fixes go through one table:** `DESCRIPTOR_OVERRIDES` in const.py = `STATUS_XML_DESCRIPTOR` + `HIDDEN_SWITCHES` + `HIDDEN_BINARY_SENSORS` + `READ_ONLY_PINS` + `MZONA_DESCRIPTOR`, merged over descriptor output. Don't scatter type fixes elsewhere. To expose a hidden switch: find its prop among the switches disabled by default (`entity_helpers.is_undocumented_switch`; most are on the Hidden Settings device), make sure it is safe to toggle, add it to `HIDDEN_SWITCHES`.
 - **Scaled registers:** a descriptor `<number multi="3" unit="kW">` sits over a register in W. `entity_helpers.register_scale(config)` is the factor; `number.py` divides on read and multiplies on write, `sensor.py` divides. Descriptor `min`/`max` are in displayed units.
 - **Buttons send the `value` of their `<button>` element** (kept in the entity's own `descriptor_config`). Several buttons can share one prop (sanitation Run = 1, Stop = 0): the last in the page keeps `xcc_<prop>`, each other one is `xcc_<prop>_<value>` (`other_buttons`, expanded in `process_entities`). The register they write into (`FLASH-READWRITE`) is not a button.
 - **Times are `time` entities** ([time.py](custom_components/xcc/time.py)) when the register is `_TIME_Thh:mm` and the descriptor is a writable `<time>` (no `max` above 24) or a `<timeProgram prop="US">`, which expands to 28 props `US-<MON..SUN>-T(ON|OFF)(1|2)`. A circuit and a hot water tank both call their schedule `US`; the tank's is `TUV1-US-*` (`descriptor_parser.qualify_program_prop`, applied to descriptor and data page alike). The write is the `HH:MM` text (confirmed live 2026-12-24, firmware 8.6.3).
@@ -104,14 +103,8 @@ Both advise on pull requests; neither blocks a merge. Fork pull requests get nei
 - `entity_helpers.py`, `descriptor_parser.py`, `xcc_client.py` and `pages.py` are loaded by file path in some tests: no relative imports in `entity_helpers.py` and `pages.py`, and the try/except import pair in `xcc_client.py` stays.
 - `STATUS.XML` has no paired descriptor; its labels are hardcoded in `STATUS_XML_DESCRIPTOR`.
 - `manifest.json` still lists `mqtt` under `after_dependencies`, but the MQTT path was removed: the config flow forces `ENTITY_TYPE_INTEGRATION` and `mqtt_discovery.py` no longer exists.
-- Two changelogs: [INTEGRATION_CHANGELOG.md](INTEGRATION_CHANGELOG.md) (the HA integration) vs [CHANGELOG.md](CHANGELOG.md) (the CLI tool). Update the right one.
-
-## Standalone tooling caveats
-
-- `xcc_cli.py`, root `xcc_client.py`, and the integration's client are **three separate implementations** (copy-pasted auth/page lists, not shared modules).
-- `xcc_cli.py` depends on `field_database.json` + `scripts/analyze_known_pages.py`, **neither of which exists** in the repo — `refresh-db` and most page subcommands are currently broken.
-- `xcc_scraper.py` only works via its inline fallback client (the integration-client import path is API-incompatible).
-- `find_hidden_switches.py` is offline; it needs pre-existing files under `fresh_tuv_data/` or `tests/sample_data/`.
+- User-visible changes go in [INTEGRATION_CHANGELOG.md](INTEGRATION_CHANGELOG.md). Keep its name: published release notes link to it.
+- No emoji in documentation.
 
 ## Scraping pages from a live controller
 

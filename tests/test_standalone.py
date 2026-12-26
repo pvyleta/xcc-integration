@@ -4,40 +4,19 @@ Standalone tests for XCC modules that don't require Home Assistant.
 These tests verify the core functionality works independently.
 """
 
-import importlib.util
-import sys
-
 import pytest
 from pathlib import Path
 
+from tests.module_loader import load_module
 from tests.sample_io import read_sample_xml
 
 project_root = Path(__file__).parent.parent
 
 
-def _load(name):
-    """Load an integration module by path, without Home Assistant.
-
-    A bare ``import xcc_client`` would pick up the CLI's file at the repo root.
-    """
-
-    def load_as(module_name, filename):
-        path = project_root / "custom_components" / "xcc" / filename
-        spec = importlib.util.spec_from_file_location(module_name, path)
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[module_name] = module
-        spec.loader.exec_module(module)
-        return module
-
-    # xcc_client falls back to a top-level import of descriptor_parser.
-    load_as("descriptor_parser", "descriptor_parser.py")
-    return load_as(f"_standalone_{name}", f"{name}.py")
-
-
 def test_xcc_client_standalone():
     """Test XCC client can be imported and used standalone."""
     try:
-        xcc_client = _load("xcc_client")
+        xcc_client = load_module("xcc_client")
         
         # Test client creation
         client = xcc_client.XCCClient(ip="192.168.1.100", username="test", password="test")
@@ -56,7 +35,7 @@ def test_xcc_client_standalone():
 def test_descriptor_parser_standalone():
     """Test descriptor parser can be imported and used standalone."""
     try:
-        descriptor_parser = _load("descriptor_parser")
+        descriptor_parser = load_module("descriptor_parser")
         
         # Test parser creation
         parser = descriptor_parser.XCCDescriptorParser()
@@ -73,7 +52,7 @@ def test_descriptor_parser_standalone():
 def test_xml_parsing_basic():
     """Test basic XML parsing functionality."""
     try:
-        xcc_client = _load("xcc_client")
+        xcc_client = load_module("xcc_client")
         
         # Test with empty content
         entities = xcc_client.parse_xml_entities("", "test.xml")
@@ -124,7 +103,7 @@ def test_sample_data_exists():
 def test_sample_data_parsing():
     """Test parsing sample data if available."""
     try:
-        xcc_client = _load("xcc_client")
+        xcc_client = load_module("xcc_client")
         
         sample_dir = project_root / "tests" / "sample_data"
         if not sample_dir.exists():
@@ -154,7 +133,7 @@ def test_sample_data_parsing():
 def test_descriptor_sample_parsing():
     """Test parsing descriptor sample data if available."""
     try:
-        descriptor_parser = _load("descriptor_parser")
+        descriptor_parser = load_module("descriptor_parser")
         
         sample_dir = project_root / "tests" / "sample_data"
         if not sample_dir.exists():

@@ -1,5 +1,7 @@
 """Test page attribute fix."""
 
+from tests.module_loader import load_module
+
 def test_page_attribute_in_parse_xml_entities():
     """Test that parse_xml_entities sets the correct page attribute."""
     
@@ -7,11 +9,7 @@ def test_page_attribute_in_parse_xml_entities():
     print("=" * 70)
     
     # Import the function
-    import sys
-    import os
-    sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'custom_components', 'xcc'))
-    
-    from xcc_client import parse_xml_entities
+    parse_xml_entities = load_module("xcc_client").parse_xml_entities
     
     # Mock XML content with INPUT elements
     mock_xml = '''<?xml version="1.0" encoding="UTF-8"?>

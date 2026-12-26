@@ -18,11 +18,9 @@ reviews:
   in_progress_fortune: false
   suggested_reviewers: false
   auto_apply_labels: false
-  # Captured controller pages and generated output
+  # Captured controller pages
   path_filters:
     - "!tests/sample_data/**"
-    - "!fresh_tuv_data/**"
-    - "!hidden_switches_report.txt"
 
 knowledge_base:
   code_guidelines:
