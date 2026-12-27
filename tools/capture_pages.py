@@ -149,7 +149,7 @@ def capture(host: str, user: str, password: str) -> tuple[dict[str, bytes], list
                 base = block.decode("ascii", "replace")
                 if name in indexes:
                     # Multi-instance page: the instance index follows the block name.
-                    data_pages += [f"{base}{i}.XML" for i in indexes[name][:3]]
+                    data_pages += [f"{base}{i}.XML" for i in indexes[name]]
                 else:
                     data_pages.append(f"{base}.XML")
         for page in dict.fromkeys(data_pages):
