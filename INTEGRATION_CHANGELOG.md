@@ -7,6 +7,8 @@ All notable changes to the XCC Heat Pump Controller Home Assistant integration.
 ### Fixed
 - When Home Assistant cancels the integration while it starts, the integration
   stops. It used to report a connection problem and schedule a retry.
+- `tools/capture_pages.py` saves the data pages of every heating circuit and room
+  zone. It used to stop after the third of each without saying so.
 
 ## [2.1.0] - 2026-12-24
 
