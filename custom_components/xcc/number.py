@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any
 
 from homeassistant.components.number import (
@@ -198,7 +199,11 @@ class XCCNumber(CoordinatorEntity[XCCDataUpdateCoordinator], NumberEntity):
                 raise HomeAssistantError("A numeric value is required")
 
             # The register holds the value in its own unit (W behind a kW field).
-            str_value = str(value * self._scale)
+            raw_value = value * self._scale
+            # NaN passes Home Assistant's min/max check: every comparison is false.
+            if not math.isfinite(raw_value):
+                raise HomeAssistantError(f"{value} is not a value XCC can store")
+            str_value = str(raw_value)
 
             _LOGGER.debug(
                 "🔢 Setting number %s (%s) to %s", self.name, self._prop, str_value

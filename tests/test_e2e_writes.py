@@ -120,6 +120,20 @@ async def test_every_number_writes_its_own_register(hass, xcc_setup):
     fail_if_any(problems, "number writes went wrong")
 
 
+async def test_a_number_that_is_not_finite_is_never_sent(hass, xcc_setup):
+    """Home Assistant's own min/max check lets NaN through."""
+    entry, _, client = await xcc_setup()
+    problems = []
+    for e in registry_entries(hass, entry, "number"):
+        requests, error = await _call(
+            hass, client, "set_value", e.entity_id, value=float("nan")
+        )
+        sent = [r.data for r in requests if r.method == "POST"]
+        if sent or not isinstance(error, HomeAssistantError):
+            problems.append(f"{e.entity_id}: sent {sent}, raised {error!r}")
+    fail_if_any(problems, "NaN was not refused")
+
+
 async def test_every_select_writes_the_option_value_to_its_own_register(hass, xcc_setup):
     entry, coordinator, client = await xcc_setup()
     problems = []
