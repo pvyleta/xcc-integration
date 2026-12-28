@@ -36,6 +36,10 @@ The same `tests/` dir is run by both CI jobs. HA-dependent tests guard themselve
 - Findings arrive as inline comments from `github-actions`. Run pages are public, so the report is off: a green run without comments means either no findings or a review that could not do its work.
 - It signs in with the repository secret `CLAUDE_CODE_OAUTH_TOKEN` and uses the owner's Claude subscription. The token lasts a year. To renew: run `claude setup-token`, then paste the result under GitHub > Settings > Secrets and variables > Actions.
 
+## CLA
+
+`.github/workflows/cla.yml` sets the status `CLA` on pull requests of others than the owner: red until the author agrees to [CLA.md](CLA.md) in a comment. Not a required check. It uses `pull_request_target`, so it must never check out or run anything from the pull request.
+
 ## Releasing (tag-driven, version-locked)
 
 1. Bump `version` in `custom_components/xcc/manifest.json`.
