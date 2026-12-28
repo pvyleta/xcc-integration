@@ -9,6 +9,9 @@ All notable changes to the XCC Heat Pump Controller Home Assistant integration.
   stops. It used to report a connection problem and schedule a retry.
 - `tools/capture_pages.py` saves the data pages of every heating circuit and room
   zone. It used to stop after the third of each without saying so.
+- Setting a number to `nan` (not a number), for example from a faulty template,
+  is refused with an error. Settings with decimals used to send `nan` to
+  the controller.
 
 ## [2.1.0] - 2026-12-24
 

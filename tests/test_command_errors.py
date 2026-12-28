@@ -2,6 +2,7 @@
 import ast
 import asyncio
 import logging
+import math
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -21,7 +22,8 @@ def test_command_outcomes(filename, name, args, outcome):
     source = Path(__file__).parents[1] / "custom_components/xcc" / filename
     tree = ast.parse(source.read_text(encoding="utf-8"))
     node = next(n for n in ast.walk(tree) if isinstance(n, ast.AsyncFunctionDef) and n.name == name)
-    namespace = {"HomeAssistantError": HomeAssistantError, "_LOGGER": logging.getLogger(__name__)}
+    namespace = {"HomeAssistantError": HomeAssistantError, "_LOGGER": logging.getLogger(__name__),
+        "math": math}
     exec(compile(ast.Module(body=[node], type_ignores=[]), filename, "exec"), namespace)
     command = AsyncMock()
     if isinstance(outcome, BaseException):
