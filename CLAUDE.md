@@ -38,7 +38,7 @@ The same `tests/` dir is run by both CI jobs. HA-dependent tests guard themselve
 
 ## CLA
 
-`.github/workflows/cla.yml` sets the status `CLA` on pull requests of others than the owner: red until the author agrees to [CLA.md](CLA.md) in a comment. Not a required check. It uses `pull_request_target`, so it must never check out or run anything from the pull request.
+`.github/workflows/cla.yml` sets the status `CLA` on pull requests of others than the owner: red until the author agrees to [CLA.md](CLA.md) in a comment. Not a required check. It uses `pull_request_target`, so it must never check out or run anything from the pull request, and its token stays limited to `statuses: write`.
 
 ## Releasing (tag-driven, version-locked)
 
