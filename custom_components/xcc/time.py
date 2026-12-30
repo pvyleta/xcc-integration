@@ -48,6 +48,15 @@ class XCCTime(XCCEntity, TimeEntity):
         parsed = parse_register_time(self._get_current_value())
         return time(*parsed) if parsed else None
 
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Add what the register holds when it is no time of day (``24:00``)."""
+        attributes = super().extra_state_attributes
+        raw = self._get_current_value()
+        if raw not in (None, "") and parse_register_time(raw) is None:
+            attributes["xcc_register_value"] = str(raw)
+        return attributes
+
     async def async_set_value(self, value: time) -> None:
         """Write the time to the register it was read from."""
         if not await self.coordinator.async_set_entity_value(

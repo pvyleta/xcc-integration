@@ -712,6 +712,18 @@ def process_entities(
 # binary_sensor + a Repairs issue can alert once the gap persists.
 # ---------------------------------------------------------------------------
 
+def in_latest_poll(data: dict[str, Any] | None, entity_key: str) -> bool:
+    """True when the last poll read a value for ``entity_key`` (``xcc_*``).
+
+    A poll holds only the pages it read: a block the controller hides, or a
+    page that timed out, leaves its entities without a value.
+    """
+    return any(
+        isinstance(bucket, dict) and entity_key in bucket
+        for bucket in (data or {}).values()
+    )
+
+
 def configured_scan_interval(
     data: dict[str, Any], options: dict[str, Any], default: int
 ) -> int:

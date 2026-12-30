@@ -20,6 +20,7 @@ from .coordinator import XCCDataUpdateCoordinator
 from .entity_helpers import (
     circuit_page_name,
     format_entity_id_suffix,
+    in_latest_poll,
     qualify_circuit_name,
 )
 
@@ -299,8 +300,10 @@ class XCCEntity(CoordinatorEntity[XCCDataUpdateCoordinator]):
 
     @property
     def available(self) -> bool:
-        """Return if entity is available."""
-        return self.coordinator.last_update_success
+        """Available while the last poll read the entity's value."""
+        return self.coordinator.last_update_success and in_latest_poll(
+            self.coordinator.data, self.entity_id_suffix
+        )
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
