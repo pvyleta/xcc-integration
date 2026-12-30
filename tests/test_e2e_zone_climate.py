@@ -250,3 +250,24 @@ async def test_no_zone_in_use_means_no_thermostat(hass, xcc_setup, fake_controll
     with patch.object(xcc_client, "XCCClient", fake_controller):
         entry, coordinator, client = await xcc_setup()
     assert registry_entries(hass, entry, "climate") == []
+
+
+async def test_zone_no_longer_run_by_room_temperature(hass, xcc_setup, monkeypatch):
+    entry, coordinator, client = await xcc_setup()
+    monkeypatch.setitem(ZONE_VALUES["MZONA10.XML"], f"{Z}CONFIG-RIZENI", "1")
+    coordinator._last_update_time = 0
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    # The controller would not use a setpoint written now.
+    assert hass.states.get("climate.xcc_mzona0").state == "unavailable"
+    assert hass.states.get("climate.xcc_mzona1").state == "cool"
+
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "clean_up_entities": True}
+    )
+    await hass.async_block_till_done()
+
+    registry = er.async_get(hass)
+    assert registry.async_get("climate.xcc_mzona0") is None
+    assert registry.async_get("climate.xcc_mzona1") is not None

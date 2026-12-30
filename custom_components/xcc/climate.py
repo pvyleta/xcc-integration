@@ -120,10 +120,10 @@ class XCCZoneClimate(CoordinatorEntity[XCCDataUpdateCoordinator], ClimateEntity)
 
     @property
     def available(self) -> bool:
-        # A zone whose page is no longer read has nothing to show or write.
-        return (
-            self.coordinator.last_update_success
-            and self._value(ZONE_TARGET) is not None
+        # Not while the zone's page is not read, or the zone is no longer run
+        # by room temperature: the controller would not use what is written.
+        return self.coordinator.last_update_success and self._zone in zone_climates(
+            self.coordinator.data
         )
 
     @property
