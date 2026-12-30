@@ -296,3 +296,22 @@ async def test_zone_no_longer_run_by_room_temperature(hass, xcc_setup, monkeypat
     registry = er.async_get(hass)
     assert registry.async_get("climate.xcc_mzona0") is None
     assert registry.async_get("climate.xcc_mzona1") is not None
+
+
+async def test_unread_mode_of_a_cooling_zone_is_unknown(hass, xcc_setup, monkeypatch):
+    """The controller sends the mode empty: not Heat, and Heat is not faked."""
+    monkeypatch.setitem(ZONE_VALUES["MZONA11.XML"], f"{Z}REZIM", "")
+    entry, coordinator, client = await xcc_setup()
+
+    state = hass.states.get("climate.xcc_mzona1")
+    assert state.state == "unknown"
+    assert state.attributes["hvac_modes"] == ["off", "heat", "cool", "auto"]
+
+    client.requests.clear()
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            "climate", "set_hvac_mode",
+            {"entity_id": "climate.xcc_mzona1", "hvac_mode": "heat"}, blocking=True,
+        )
+    # Not even the switch: the zone would start in whatever mode it holds.
+    assert client.posts == []

@@ -128,9 +128,7 @@ class XCCZoneClimate(CoordinatorEntity[XCCDataUpdateCoordinator], ClimateEntity)
 
     @property
     def _cooling_configured(self) -> bool:
-        return bool(_is_on(self._value(ZONE_COOLING))) and (
-            self._value(ZONE_MODE) is not None
-        )
+        return bool(_is_on(self._value(ZONE_COOLING)))
 
     @property
     def hvac_modes(self) -> list[HVACMode]:
@@ -205,6 +203,8 @@ class XCCZoneClimate(CoordinatorEntity[XCCDataUpdateCoordinator], ClimateEntity)
         # Always sent, never skipped on what the last poll held: the refresh
         # after a write is debounced, so that value may be older than the
         # previous command. The mode first: the zone then starts in it.
+        # A mode register that was not read fails here, before the switch:
+        # the zone must not start in a mode nobody asked for.
         if self._cooling_configured:
             await self._write(ZONE_MODE, _REGISTER_OF_MODE[hvac_mode])
         await self._write(ZONE_SWITCH, "1")
