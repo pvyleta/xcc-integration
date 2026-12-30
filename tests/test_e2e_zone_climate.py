@@ -7,6 +7,7 @@ values, and a POST changes what the next read returns.
 
 from __future__ import annotations
 
+import importlib.util
 import re
 from unittest.mock import patch
 
@@ -19,7 +20,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
-from custom_components.xcc import xcc_client
+from custom_components.xcc import climate, xcc_client
 from tests.ha_harness import (  # noqa: F401
     IP,
     LIVE_SAMPLE_DATA,
@@ -315,3 +316,20 @@ async def test_unread_mode_of_a_cooling_zone_is_unknown(hass, xcc_setup, monkeyp
         )
     # Not even the switch: the zone would start in whatever mode it holds.
     assert client.posts == []
+
+
+async def test_temperatures_have_old_and_new_names(hass, xcc_setup, caplog):
+    """Home Assistant 2026.12 renamed them; older versions know only the old names."""
+    await xcc_setup()
+    entity = hass.data["climate"].get_entity("climate.xcc_mzona0")
+    assert entity._attr_temperature_unit == entity._attr_native_temperature_unit == "°C"
+    assert entity.current_temperature == entity.native_current_temperature == 21.4
+    assert entity.target_temperature == entity.native_target_temperature == 22.0
+
+    # The deprecation is reported while the class is defined: define it again.
+    caplog.clear()
+    spec = importlib.util.spec_from_file_location(
+        "custom_components.xcc.climate_again", climate.__file__
+    )
+    spec.loader.exec_module(importlib.util.module_from_spec(spec))
+    assert "deprecated" not in caplog.text
