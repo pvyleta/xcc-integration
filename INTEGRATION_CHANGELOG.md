@@ -4,6 +4,28 @@ All notable changes to the XCC Heat Pump Controller Home Assistant integration.
 
 ## [Unreleased]
 
+### Added
+- **A thermostat for every room zone** (`climate.xcc_mzona<n>`, on the Room Zones
+  device), for zones the controller runs by room temperature. It shows the actual
+  and the requested room temperature and whether the zone's valve is open, sets
+  the requested temperature, and switches the zone off and on. A zone set up for
+  cooling also offers Heating, Cooling and Automatic. It reads and writes the same
+  values as the zone's own entities (`number.xcc_mzona<n>_pozadovana`,
+  `switch.xcc_mzona<n>_povoleni`, `select.xcc_mzona<n>_rezim`), which stay. The
+  controller publishes no limits for the temperature, so the thermostat accepts
+  5 to 35 °C. Built on simulated zones: not yet confirmed on a controller with
+  room zones in use.
+
+### Changed
+- An entity whose value the last poll did not read is `unavailable`. It used to
+  show `unknown`, or for switches and selects a stale-looking state. This is the
+  case for a setting the controller has hidden since the entity was created, and
+  for a page that failed or timed out in that poll. It becomes available again
+  with the first poll that reads it.
+- A time setting whose register holds `24:00` or more, which no clock can show,
+  still has the state `unknown`, and now carries the value in the attribute
+  `xcc_register_value`.
+
 ### Fixed
 - When Home Assistant cancels the integration while it starts, the integration
   stops. It used to report a connection problem and schedule a retry.

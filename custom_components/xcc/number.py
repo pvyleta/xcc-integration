@@ -19,7 +19,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import DOMAIN
 from .coordinator import XCCDataUpdateCoordinator
 from .entity import async_add_discovered, is_writable_of_type
-from .entity_helpers import number_step, register_scale
+from .entity_helpers import in_latest_poll, number_step, register_scale
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -241,8 +241,10 @@ class XCCNumber(CoordinatorEntity[XCCDataUpdateCoordinator], NumberEntity):
 
     @property
     def available(self) -> bool:
-        """Return if entity is available."""
-        return self.coordinator.last_update_success
+        """Available while the last poll read the entity's value."""
+        return self.coordinator.last_update_success and in_latest_poll(
+            self.coordinator.data, self._entity_data["entity_id"]
+        )
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:

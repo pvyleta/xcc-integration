@@ -15,7 +15,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import DOMAIN
 from .coordinator import XCCDataUpdateCoordinator
 from .entity import async_add_discovered
-from .entity_helpers import is_undocumented_switch
+from .entity_helpers import in_latest_poll, is_undocumented_switch
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -190,8 +190,10 @@ class XCCSwitch(CoordinatorEntity[XCCDataUpdateCoordinator], SwitchEntity):
 
     @property
     def available(self) -> bool:
-        """Return if entity is available."""
-        return self.coordinator.last_update_success
+        """Available while the last poll read the entity's value."""
+        return self.coordinator.last_update_success and in_latest_poll(
+            self.coordinator.data, self._entity_data["entity_id"]
+        )
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:

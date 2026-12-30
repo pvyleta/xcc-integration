@@ -21,7 +21,7 @@ from .const import (
 )
 from .coordinator import XCCDataUpdateCoordinator
 from .entity import async_regenerate_entity_ids
-from .entity_helpers import is_undocumented_switch
+from .entity_helpers import is_undocumented_switch, zone_climate_key, zone_climates
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -34,6 +34,7 @@ PLATFORMS_TO_SETUP = [
     Platform.SELECT,
     Platform.BUTTON,
     Platform.TIME,
+    Platform.CLIMATE,
 ]
 
 
@@ -230,9 +231,16 @@ def _remove_entities_no_longer_read(
     prefix = f"{coordinator.ip_address}_"
     registry = er.async_get(hass)
     removed = 0
+    thermostats = {zone_climate_key(z) for z in zone_climates(coordinator.data)}
     for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
         key = entity.unique_id.removeprefix(prefix)
         if key in _FIXED_ENTITIES:
+            continue
+        if entity.domain == Platform.CLIMATE:
+            # A zone thermostat is no prop: it stands on the zone's entities.
+            if key not in thermostats:
+                registry.async_remove(entity.entity_id)
+                removed += 1
             continue
         meta = coordinator.entities.get(key)
         if meta is None or meta.get("type") != entity.domain:

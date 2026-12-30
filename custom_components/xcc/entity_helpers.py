@@ -128,6 +128,65 @@ def qualify_circuit_name(name: str, prop: str, page_name: str | None = None) -> 
     return f"{circuit_label(circuit, page_name)} {name}"
 
 
+# Room-zone thermostat (climate.py): suffixes of the zone entities it is built
+# from, as in ``xcc_mzona<n>_<suffix>``.
+ZONE_TARGET = "pozadovana"
+ZONE_CURRENT = "stats_teplota"
+ZONE_SWITCH = "povoleni"
+ZONE_MODE = "rezim"
+ZONE_VALVE = "stats_output"
+ZONE_COOLING = "config_chlazeni"
+ZONE_CONTROL = "config_rizeni"
+_ZONE_TARGET_KEY_RE = re.compile(rf"^xcc_mzona(\d+)_{ZONE_TARGET}$")
+_VALUE_BUCKETS = ("numbers", "sensors", "switches", "selects", "binary_sensors")
+
+
+def zone_climate_key(zone: int) -> str:
+    """Key of a zone's thermostat, and the prefix of the zone's entity keys."""
+    return f"xcc_mzona{zone}"
+
+
+def zone_value(data: dict[str, Any] | None, zone: int, suffix: str) -> str | None:
+    """Polled value of one zone entity, whatever platform it landed on."""
+    key = f"{zone_climate_key(zone)}_{suffix}"
+    for bucket in _VALUE_BUCKETS:
+        record = ((data or {}).get(bucket) or {}).get(key)
+        if record is not None:
+            return record.get("state")
+    return None
+
+
+def zone_climates(data: dict[str, Any] | None) -> list[int]:
+    """Zones a thermostat can stand for, from one poll's processed data.
+
+    A zone needs its requested and actual room temperature, and has to be
+    controlled by room temperature: the controller's page shows both rows only
+    while ``CONFIG-RIZENI`` is 0.
+    """
+    zones = []
+    for key in (data or {}).get("numbers") or {}:
+        match = _ZONE_TARGET_KEY_RE.match(key)
+        if not match:
+            continue
+        zone = int(match.group(1))
+        if zone_value(data, zone, ZONE_CURRENT) is None:
+            continue
+        control = zone_value(data, zone, ZONE_CONTROL)
+        try:
+            by_room_temperature = control is None or float(control) == 0
+        except ValueError:
+            by_room_temperature = False
+        if by_room_temperature:
+            zones.append(zone)
+    return sorted(zones)
+
+
+def zone_label(entities: dict[str, dict[str, Any]], zone: int) -> str:
+    """The zone's own name on the controller, else ``Zone <n + 1>``."""
+    name = circuit_page_name(entities, f"MZONA{zone}-{ZONE_TARGET.upper()}")
+    return (name or "").strip() or f"Zone {zone + 1}"
+
+
 def select_option_labels(
     options: list[dict[str, Any]], language: str
 ) -> list[tuple[str, str]]:
@@ -652,6 +711,18 @@ def process_entities(
 # coordinator fold each poll into two streak counters so a diagnostic
 # binary_sensor + a Repairs issue can alert once the gap persists.
 # ---------------------------------------------------------------------------
+
+def in_latest_poll(data: dict[str, Any] | None, entity_key: str) -> bool:
+    """True when the last poll read a value for ``entity_key`` (``xcc_*``).
+
+    A poll holds only the pages it read: a block the controller hides, or a
+    page that timed out, leaves its entities without a value.
+    """
+    return any(
+        isinstance(bucket, dict) and entity_key in bucket
+        for bucket in (data or {}).values()
+    )
+
 
 def configured_scan_interval(
     data: dict[str, Any], options: dict[str, Any], default: int

@@ -13,6 +13,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .const import DOMAIN
 from .coordinator import XCCDataUpdateCoordinator
 from .entity import XCCEntity, async_add_discovered
+from .entity_helpers import in_latest_poll
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -100,14 +101,10 @@ class XCCButton(XCCEntity, ButtonEntity):
 
     @property
     def available(self) -> bool:
-        """Return if entity is available."""
-        # Buttons are available if coordinator is available and the entity data exists
-        if not self.coordinator.last_update_success:
-            return False
-
-        # Check if the entity exists in coordinator data using entity_id
-        entity_id = self._entity_data.get("entity_id", "")
-        return self.coordinator.get_entity_data(entity_id) is not None
+        """Available while the last poll read the register the button writes."""
+        return self.coordinator.last_update_success and in_latest_poll(
+            self.coordinator.data, self.entity_id_suffix
+        )
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
