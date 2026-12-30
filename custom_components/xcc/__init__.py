@@ -21,7 +21,7 @@ from .const import (
 )
 from .coordinator import XCCDataUpdateCoordinator
 from .entity import async_regenerate_entity_ids
-from .entity_helpers import is_undocumented_switch
+from .entity_helpers import ZONE_TARGET, is_undocumented_switch
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -34,6 +34,7 @@ PLATFORMS_TO_SETUP = [
     Platform.SELECT,
     Platform.BUTTON,
     Platform.TIME,
+    Platform.CLIMATE,
 ]
 
 
@@ -234,8 +235,13 @@ def _remove_entities_no_longer_read(
         key = entity.unique_id.removeprefix(prefix)
         if key in _FIXED_ENTITIES:
             continue
+        if entity.domain == Platform.CLIMATE:
+            # A zone thermostat is no prop: it stands on the zone's setpoint.
+            key, kind = f"{key}_{ZONE_TARGET}", "number"
+        else:
+            kind = entity.domain
         meta = coordinator.entities.get(key)
-        if meta is None or meta.get("type") != entity.domain:
+        if meta is None or meta.get("type") != kind:
             registry.async_remove(entity.entity_id)
             removed += 1
     if removed:
