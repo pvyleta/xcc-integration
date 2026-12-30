@@ -85,6 +85,10 @@ class XCCZoneClimate(CoordinatorEntity[XCCDataUpdateCoordinator], ClimateEntity)
     """Thermostat of one room zone."""
 
     _attr_has_entity_name = True
+    # Temperatures under both names: Home Assistant 2026.12 renamed them to
+    # native_* and drops the old ones in 2027.11, older versions know only the
+    # old ones. A class with both gets no deprecation warning.
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_precision = PRECISION_TENTHS
     # The step of the card's buttons; a service call may set any tenth.
@@ -168,12 +172,15 @@ class XCCZoneClimate(CoordinatorEntity[XCCDataUpdateCoordinator], ClimateEntity)
         return None
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         return _number(self._value(ZONE_CURRENT))
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         return _number(self._value(ZONE_TARGET))
+
+    current_temperature = native_current_temperature
+    target_temperature = native_target_temperature
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
