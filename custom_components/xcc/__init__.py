@@ -147,9 +147,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 options={**entry.options, CONF_REGENERATE_ENTITY_IDS: False},
             )
 
-    if entry.minor_version < 3:
-        # Before the update listener exists, so the version bump does not
-        # reload the entry that is still being set up.
+    if entry.minor_version < 3 and coordinator.last_poll_complete:
+        # Only on a complete poll: the switches of a page that failed are not
+        # known yet, so they would stay enabled. And before the update listener
+        # exists, so the version bump does not reload the entry being set up.
         _disable_undocumented_switches(hass, entry, coordinator)
         hass.config_entries.async_update_entry(entry, minor_version=3)
 
@@ -158,7 +159,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # with an icon), and after each change of the page choice in Configure.
     # Only on a complete poll: a page that merely failed keeps its entities.
     if entry.minor_version < 4 or entry.options.get(CONF_CLEAN_UP_ENTITIES):
-        if not coordinator.last_missing_pages:
+        if coordinator.last_poll_complete:
             _remove_entities_no_longer_read(hass, entry, coordinator)
             if entry.options.get(CONF_CLEAN_UP_ENTITIES):
                 hass.config_entries.async_update_entry(
@@ -222,8 +223,9 @@ def _remove_entities_no_longer_read(
     """Remove registry entries no page read now stands behind.
 
     Also the old entity of a prop that changed platform (a schedule time was
-    a text sensor before 2.1). A removed entity returns under the same
-    entity_id, with its history, once its page is read again.
+    a text sensor before 2.1). A removed entity returns under its
+    ``xcc_*`` entity_id once its page is read again; the user's own entity_id,
+    name and area may not.
     """
     from homeassistant.helpers import entity_registry as er
 
