@@ -34,6 +34,15 @@ All notable changes to the XCC Heat Pump Controller Home Assistant integration.
 - Setting a number to `nan` (not a number), for example from a faulty template,
   is refused with an error. Settings with decimals used to send `nan` to
   the controller.
+- A page that does not answer while Home Assistant starts can no longer spoil the
+  one-time steps of an upgrade. Undocumented switches of such a page stayed
+  enabled, and a page such as the buffer tank could lose its entities. Both steps
+  now wait for a start at which every page answers.
+- `binary_sensor.xcc_data_incomplete` turns on when the controller does not answer
+  at all. Only the repair notice appeared; the sensor stayed off.
+- That sensor and the repair notice stay on until a poll reads every page. The
+  notice used to clear when the controller came back from an outage with some
+  pages still missing.
 
 ## [2.1.0] - 2026-12-24
 

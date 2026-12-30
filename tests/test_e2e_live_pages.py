@@ -26,6 +26,7 @@ from tests.ha_harness import (  # noqa: E402, F401
     IP,
     LIVE_SAMPLE_DATA,
     FakeClient,
+    Request,
     fake_controller,
     registry_entries,
     running,
@@ -393,6 +394,37 @@ async def test_page_whose_only_block_hangs_on_its_own_value(
     coordinator._last_update_time = 0
     await coordinator.async_refresh()
     assert [r.page for r in client.requests].count("AKU1.XML") == 1
+
+
+async def test_failed_probe_keeps_the_entities_of_its_page(
+    hass, fake_controller, monkeypatch
+):
+    """A timeout on AKU1.XML must not read as "the controller hides this page"."""
+    real_fetch = FakeClient.fetch_page
+
+    async def fetch_page(self, page):
+        if page == "AKU1.XML":
+            self.requests.append(Request("GET", page))
+            raise Exception("Failed to fetch AKU1.XML: 500")
+        return await real_fetch(self, page)
+
+    monkeypatch.setattr(FakeClient, "fetch_page", fetch_page)
+    entry = MockConfigEntry(
+        domain="xcc", unique_id=IP, version=1, minor_version=3,
+        data=dict(ENTRY_DATA), options={"enabled_pages": ["aku.xml"]},
+    )
+    entry.add_to_hass(hass)
+    tank = er.async_get(hass).async_get_or_create(
+        "sensor", "xcc", f"{IP}_xcc_variantaakumulace", config_entry=entry,
+        suggested_object_id="xcc_variantaakumulace",
+    )
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert tank.entity_id in _ids(hass, entry)
+    assert entry.minor_version == 3  # tried again at the next start
+    client = running(hass, entry).client
+    assert [r.page for r in client.requests].count("AKU1.XML") == 1
+    await hass.config_entries.async_unload(entry.entry_id)
 
 
 async def test_hidden_page_is_probed_once_not_every_poll(hass, xcc_setup):

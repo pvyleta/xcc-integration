@@ -66,3 +66,38 @@ async def test_a_later_poll_adds_nothing_twice(hass, xcc_setup):
     await hass.async_block_till_done()
 
     assert {e.entity_id for e in registry_entries(hass, entry)} == before
+
+
+async def test_data_incomplete_stays_on_until_a_complete_poll(
+    hass, xcc_setup, monkeypatch
+):
+    """Back from an outage with one page still missing is not a recovery."""
+    entry, coordinator, _ = await xcc_setup()
+    down: set[str] = set()
+    outage = False
+    real_fetch = FakeClient.fetch_page
+
+    async def fetch_page(self, page):
+        if outage or page in down:
+            raise Exception(f"Failed to fetch {page}: 500")
+        return await real_fetch(self, page)
+
+    monkeypatch.setattr(FakeClient, "fetch_page", fetch_page)
+
+    async def poll() -> str:
+        coordinator._last_update_time = 0
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+        return hass.states.get("binary_sensor.xcc_data_incomplete").state
+
+    outage = True
+    for _ in range(coordinator.missing_page_alert_polls):
+        state = await poll()
+    assert state == "on"
+
+    outage = False
+    down.add(LATE_PAGE)
+    assert await poll() == "on"
+
+    down.clear()
+    assert await poll() == "off"

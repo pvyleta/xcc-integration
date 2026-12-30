@@ -139,7 +139,9 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
         self.missing_page_alert_polls = DEFAULT_MISSING_PAGE_ALERT_POLLS
         self.consecutive_incomplete_polls = 0  # successful polls missing >=1 page
         self.consecutive_failed_polls = 0  # polls where the whole update raised
+        self.degraded_polls = 0  # polls in a row that were either of the two
         self.last_missing_pages: list[str] = []
+        self.last_failed_probes: set[str] = set()  # visibility still unknown
         self.last_poll_failed = False  # was the most recent poll a total failure?
         self.expected_page_count = 0
         self.gathered_page_count = 0
@@ -148,9 +150,16 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
     def data_gathering_degraded(self) -> bool:
         """True once pages have been missing (or the update failing) for the
         alert threshold of consecutive polls."""
-        return (
-            max(self.consecutive_incomplete_polls, self.consecutive_failed_polls)
-            >= self.missing_page_alert_polls
+        return self.degraded_polls >= self.missing_page_alert_polls
+
+    @property
+    def last_poll_complete(self) -> bool:
+        """True when the last poll read, or ruled out, every selected page.
+
+        Only then does a missing entity mean that its page is not in use.
+        """
+        return not (
+            self.last_poll_failed or self.last_missing_pages or self.last_failed_probes
         )
 
     def _note_gather_result(
@@ -165,6 +174,7 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
                 self.consecutive_failed_polls,
             )
         )
+        self.degraded_polls = self.degraded_polls + 1 if poll_failed or missing else 0
         self.last_poll_failed = poll_failed
         if not poll_failed:
             self.expected_page_count = expected
@@ -181,7 +191,6 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
                 )
         issue_id = f"data_gathering_degraded_{self.ip_address}"
         if self.data_gathering_degraded:
-            polls = max(self.consecutive_incomplete_polls, self.consecutive_failed_polls)
             # Describe the *current* state: a total failure this poll overrides a
             # stale partial-page snapshot from before it went fully unreachable.
             if self.last_poll_failed:
@@ -199,12 +208,16 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
                 translation_key="data_gathering_degraded",
                 translation_placeholders={
                     "ip": self.ip_address,
-                    "polls": str(polls),
+                    "polls": str(self.degraded_polls),
                     "missing": missing_txt,
                 },
             )
         else:
             ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+        if poll_failed and not self.last_update_success:
+            # Home Assistant tells the entities about the first failed poll
+            # only, and the alert is due some polls later.
+            self.async_update_listeners()
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Update data via library."""
@@ -299,6 +312,7 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
             pages_data: dict[str, str] = {}
             parsed: dict[str, list[dict[str, Any]]] = {}
             probe_parsed: dict[str, list[dict[str, Any]]] = {}
+            failed_probes: set[str] = set()
             for _round in range(6):
                 wanted = [
                     page
@@ -318,6 +332,7 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
                         and page not in probe_parsed
                         and page not in self._absent_pages
                         and page not in self._probed_pages
+                        and page not in failed_probes
                     ]
                     if not probes:
                         break
@@ -329,8 +344,10 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
                     for page_name, xml_content in fetched.items():
                         if xml_content == PAGE_NOT_FOUND:
                             self._absent_pages.add(page_name)
-                        elif not xml_content.startswith("Error:"):
-                            # A failed probe is tried again at the next poll.
+                        elif xml_content.startswith("Error:"):
+                            # Tried again at the next poll.
+                            failed_probes.add(page_name)
+                        else:
                             self._probed_pages.add(page_name)
                             probe_parsed[page_name] = parse_xml_entities(
                                 xml_content, page_name
@@ -370,6 +387,8 @@ class XCCDataUpdateCoordinator(DataUpdateCoordinator):
                             self._values[entity["attributes"]["field_name"]] = entity[
                                 "state"
                             ]
+
+            self.last_failed_probes = failed_probes
 
             # A probed page the values now show is data like any other.
             for page_name in pages_to_read(self._blocks, self._values):

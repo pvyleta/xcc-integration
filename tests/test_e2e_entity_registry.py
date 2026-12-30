@@ -11,6 +11,7 @@ from homeassistant.helpers import entity_registry as er  # noqa: E402
 
 from custom_components.xcc.config_flow import XCCConfigFlow  # noqa: E402
 from tests.ha_harness import (  # noqa: E402, F401
+    FakeClient,
     fail_if_any,
     fake_controller,
     registry_entries,
@@ -222,3 +223,36 @@ async def test_upgrade_disables_undocumented_switches_once(hass, xcc_setup):
     await hass.async_block_till_done()
     assert registry.async_get(chosen).disabled_by is None
     assert hass.states.get(chosen) is not None
+
+
+async def test_upgrade_waits_for_a_complete_poll_to_disable_switches(
+    hass, xcc_setup, monkeypatch
+):
+    entry, coordinator, _ = await xcc_setup()
+    registry = er.async_get(hass)
+    page, entity_id = next(
+        (coordinator.entities[xcc_id(e)]["page"], e.entity_id)
+        for e in _undocumented(hass, entry, coordinator)
+    )
+    await hass.config_entries.async_unload(entry.entry_id)
+    registry.async_update_entity(entity_id, disabled_by=None)
+    hass.config_entries.async_update_entry(entry, minor_version=2)
+
+    down = {page}
+    real_fetch = FakeClient.fetch_page
+
+    async def fetch_page(self, name):
+        if name in down:
+            raise Exception(f"Failed to fetch {name}: 500")
+        return await real_fetch(self, name)
+
+    monkeypatch.setattr(FakeClient, "fetch_page", fetch_page)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.minor_version == 2  # tried again at the next start
+
+    down.clear()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.minor_version == XCCConfigFlow.MINOR_VERSION
+    assert registry.async_get(entity_id).disabled_by is not None
