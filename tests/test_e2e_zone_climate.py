@@ -185,10 +185,35 @@ async def test_off_and_on_write_the_zone_switch(hass, xcc_setup):
 
     assert await _call(hass, client, "turn_off", "climate.xcc_mzona0") == [(url, {switch: "0"})]
     assert await _call(hass, client, "turn_on", "climate.xcc_mzona0") == [(url, {switch: "1"})]
-    # Already in that mode: nothing to send.
-    assert await _call(
-        hass, client, "set_hvac_mode", "climate.xcc_mzona0", hvac_mode="heat"
-    ) == []
+
+
+async def test_commands_do_not_depend_on_the_last_poll(hass, xcc_setup):
+    """Off then heat before any poll: the stale "on" must not swallow the second."""
+    entry, coordinator, client = await xcc_setup()
+    switch = _register("MZONA10.XML", f"{Z}POVOLENI")
+    url = f"http://{IP}/MZONA10.XML"
+    client.requests.clear()
+    for mode in ("off", "heat"):
+        await hass.services.async_call(
+            "climate", "set_hvac_mode",
+            {"entity_id": "climate.xcc_mzona0", "hvac_mode": mode}, blocking=True,
+        )
+    assert [(r.page, r.data) for r in client.posts] == [
+        (url, {switch: "0"}), (url, {switch: "1"}),
+    ]
+
+    # The same for the mode of a zone that can cool: auto, then back to cool.
+    url = f"http://{IP}/MZONA11.XML"
+    mode_register = _register("MZONA11.XML", f"{Z}REZIM")
+    client.requests.clear()
+    for mode in ("auto", "cool"):
+        await hass.services.async_call(
+            "climate", "set_hvac_mode",
+            {"entity_id": "climate.xcc_mzona1", "hvac_mode": mode}, blocking=True,
+        )
+    assert [r.data for r in client.posts if mode_register in r.data] == [
+        {mode_register: "2"}, {mode_register: "1"},
+    ]
 
 
 async def test_mode_of_a_zone_that_can_cool(hass, xcc_setup):
@@ -198,7 +223,7 @@ async def test_mode_of_a_zone_that_can_cool(hass, xcc_setup):
     switch = _register("MZONA11.XML", f"{Z}POVOLENI")
 
     posts = await _call(hass, client, "set_hvac_mode", "climate.xcc_mzona1", hvac_mode="auto")
-    assert posts == [(url, {mode: "2"})]
+    assert posts == [(url, {mode: "2"}), (url, {switch: "1"})]
     assert hass.states.get("climate.xcc_mzona1").state == "auto"
 
     await _call(hass, client, "set_hvac_mode", "climate.xcc_mzona1", hvac_mode="off")

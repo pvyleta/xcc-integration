@@ -202,14 +202,12 @@ class XCCZoneClimate(CoordinatorEntity[XCCDataUpdateCoordinator], ClimateEntity)
         if hvac_mode is HVACMode.OFF:
             await self._write(ZONE_SWITCH, "0")
             return
-        # The mode first: the zone then starts in the one asked for.
-        if self._cooling_configured and self.hvac_mode is not hvac_mode:
-            current = _number(self._value(ZONE_MODE))
-            wanted = _REGISTER_OF_MODE[hvac_mode]
-            if current is None or str(int(current)) != wanted:
-                await self._write(ZONE_MODE, wanted)
-        if not _is_on(self._value(ZONE_SWITCH)):
-            await self._write(ZONE_SWITCH, "1")
+        # Always sent, never skipped on what the last poll held: the refresh
+        # after a write is debounced, so that value may be older than the
+        # previous command. The mode first: the zone then starts in it.
+        if self._cooling_configured:
+            await self._write(ZONE_MODE, _REGISTER_OF_MODE[hvac_mode])
+        await self._write(ZONE_SWITCH, "1")
 
     async def async_turn_on(self) -> None:
         """Switch the zone on in the mode the controller holds."""
