@@ -41,7 +41,7 @@ ID entity je `xcc_` a název, který hodnotě dává sama regulace, například 
 | Zařízení | Příklady |
 |---|---|
 | Topné okruhy | Požadované teploty, ekvitermní křivka, časové programy. První okruh má názvy bez předpony, další začínají `xcc_okruh<n>_` |
-| Zóny | Termostat pro každou zónu (`climate.xcc_mzona<n>`), dále požadované teploty a stavy jednotlivých zón, `xcc_mzona<n>_` |
+| Zóny | Termostat (`climate.xcc_mzona<n>`) pro každou zónu řízenou podle teploty v místnosti, dále požadované teploty a stavy jednotlivých zón, `xcc_mzona<n>_` |
 | Teplá voda | Teploty, sanitace, cirkulace |
 | Fotovoltaika, FV měnič | Výroba, baterie, omezení přetoků, měsíční cíle nabití baterie |
 | Spotové ceny | Ceny a nastavení, která je využívají |

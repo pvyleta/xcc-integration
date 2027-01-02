@@ -6,6 +6,7 @@ of entities no longer read, schedules, the heating curve, per-value buttons.
 
 from __future__ import annotations
 
+import re
 from unittest.mock import patch
 
 import pytest
@@ -21,6 +22,7 @@ from pytest_homeassistant_custom_component.common import (  # noqa: E402
 )
 
 from custom_components.xcc import xcc_client  # noqa: E402
+from custom_components.xcc.descriptor_parser import XCCDescriptorParser  # noqa: E402
 from tests.ha_harness import (  # noqa: E402, F401
     ENTRY_DATA,
     IP,
@@ -33,6 +35,7 @@ from tests.ha_harness import (  # noqa: E402, F401
     xcc_id,
     xcc_setup,
 )
+from tests.sample_io import read_sample_xml  # noqa: E402
 
 pytestmark = pytest.mark.asyncio
 
@@ -528,3 +531,69 @@ async def test_put_off_cleanup_survives_another_visit_to_configure(
         for e in registry_entries(hass, entry)
         if e.entity_id in left
     )
+
+
+# --- Names and units of settings that share a row ------------------------------
+def _switch_on(monkeypatch, *props: str) -> None:
+    """Serve these props as 1, so that the blocks hanging on them show."""
+    real_fetch = FakeClient.fetch_page
+
+    async def fetch_page(self, page):
+        text = await real_fetch(self, page)
+        for prop in props:
+            text = re.sub(rf'(<INPUT P="{re.escape(prop)}"[^>]*VALUE=)"0"', r'\1"1"', text)
+        return text
+
+    monkeypatch.setattr(FakeClient, "fetch_page", fetch_page)
+
+
+async def test_a_label_names_the_field_it_stands_next_to(hass, xcc_setup, monkeypatch):
+    """A row like ``<hysteresis> "Hysteresis" <setpoint>``: up to 2.1.0 the
+    setpoint was the one called Hysteresis."""
+    _switch_on(monkeypatch, "TEPLOTNIVYSTUPYSTATUS-DATA0-VIDITELNE")
+    await xcc_setup(options={"enabled_pages": ["tepvys.xml"]})
+
+    def name(entity_id: str) -> str:
+        return hass.states.get(entity_id).attributes["friendly_name"]
+
+    output = "xcc_teplotnivystupy_parameters0"
+    assert "Switching temp. - Hysteresis" in name(f"number.{output}_hystereze")
+    assert "Hysteresis" not in name(f"number.{output}_nastaveno")
+    assert "switching on - OFF" in name(f"sensor.{output}_minrozepnuti")
+    assert "- OFF" not in name(f"sensor.{output}_minsepnuti")
+    assert "Requested temperature - Maximum" in name("number.xcc_tuvpozadovana")
+    assert "Requested temperature - Minimum" in name("number.xcc_tuvminimalni")
+
+
+async def test_labels_before_their_fields_and_table_headers():
+    """A row that starts with a label names the field after it ("Day", day).
+    The column labels above the heating curve name no field of their own row."""
+    descriptors = {
+        page: read_sample_xml(LIVE_SAMPLE_DATA / page) for page in ("casok.xml", "okruh.xml")
+    }
+    configs = XCCDescriptorParser(ignore_visibility=True).parse_descriptor_files(descriptors)
+    assert configs["ZEBRIKYDATESTARTD0"]["friendly_name"].startswith("Datum zapnutí - Den")
+    assert configs["ZEBRIKYDATESTARTM0"]["friendly_name"].startswith("Datum zapnutí - Měsíc")
+    assert configs["TO-POSUN"]["friendly_name_en"] == "Curve shift"
+
+
+async def test_labels_grouped_ahead_of_their_fields():
+    """No captured page has it, but another firmware's may: A, B, x, y."""
+    page = (
+        '<page><block data="X1"><row text="Row" text_en="Row">'
+        '<label text="A" text_en="A"/><label text="B" text_en="B"/>'
+        '<number prop="X"/><number prop="Y"/></row></block></page>'
+    )
+    configs = XCCDescriptorParser(ignore_visibility=True).parse_descriptor_files({"x.xml": page})
+    assert [configs[p]["friendly_name_en"] for p in ("X", "Y")] == ["Row - A", "Row - B"]
+
+
+async def test_the_other_celsius_spelling_is_a_temperature(hass, xcc_setup, monkeypatch):
+    """fve.xml writes the load switching temperatures with U+02DA, not U+00B0."""
+    _switch_on(monkeypatch, "WEB-FVEKASKADAV0", "FVE-ENABLED")
+    await xcc_setup()
+    actual = hass.states.get("sensor.xcc_fvestats_cascadecontrol0_acttemp")
+    assert actual.attributes["unit_of_measurement"] == "\u00b0C"
+    assert actual.attributes["device_class"] == "temperature"
+    wanted = hass.states.get("number.xcc_fve_cascadeconfig0_reqtemp")
+    assert wanted.attributes["unit_of_measurement"] == "\u00b0C"

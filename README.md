@@ -41,7 +41,7 @@ Entity IDs are `xcc_` plus the controller's own name for the value, for example 
 | Device | Examples |
 |---|---|
 | Heating circuits | Setpoints, heating curve, schedules. The first circuit has plain names, others start with `xcc_okruh<n>_` |
-| Room zones | A thermostat per zone (`climate.xcc_mzona<n>`), plus setpoints and states of each zone, `xcc_mzona<n>_` |
+| Room zones | A thermostat (`climate.xcc_mzona<n>`) for each zone run by room temperature, plus setpoints and states of each zone, `xcc_mzona<n>_` |
 | Hot water | Temperatures, sanitation, circulation |
 | Photovoltaics, PV inverter | Production, battery, export limits, monthly battery charge targets |
 | Spot prices | Prices and the settings that use them |

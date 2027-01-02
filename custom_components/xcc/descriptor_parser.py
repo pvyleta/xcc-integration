@@ -29,6 +29,19 @@ _SHARED_PROGRAM_RE = re.compile(r"^US-[A-Z]{3}-T(?:ON|OFF)\d$")
 _TANK_PAGE_RE = re.compile(r"^(TUV\d)\d*\.XML$", re.IGNORECASE)
 
 
+_INPUT_TAGS = ("number", "switch", "choice", "time", "date", "button")
+
+
+def _declared_unit(element: ET.Element) -> str:
+    """The unit an element declares, with Celsius spelled as Home Assistant does.
+
+    The controller writes some degrees as U+02DA (ring above), which Home
+    Assistant does not know as a temperature unit.
+    """
+    unit = element.get("unit_en") or element.get("unit", "")
+    return unit.replace("\u02daC", "\u00b0C")
+
+
 def qualify_program_prop(prop: str, page: str) -> str:
     """Tell a hot water tank's attenuation schedule from a heating circuit's.
 
@@ -272,7 +285,7 @@ class XCCDescriptorParser:
         friendly_name_cz = text or text_en or self._format_prop_name_czech(prop)
 
         # Get unit from element (try both unit and unit_en)
-        unit = element.get("unit_en") or element.get("unit", "")
+        unit = _declared_unit(element)
 
         # If no unit on element, try to infer from context or prop name
         if not unit:
@@ -662,7 +675,7 @@ class XCCDescriptorParser:
 
         elif element.tag == "number":
             # Get unit with enhanced detection
-            unit = element.get("unit_en") or element.get("unit", "")
+            unit = _declared_unit(element)
             if not unit:
                 unit = self._infer_unit_from_context(prop, parent_row, element)
 
@@ -1050,28 +1063,58 @@ class XCCDescriptorParser:
 
         return immediate_parent
 
-    def _find_immediate_parent_row(self, element: ET.Element) -> ET.Element | None:
-        """Find the immediate parent row element (without looking for text context)."""
-        if not hasattr(self, "_current_root"):
-            return None
+    @staticmethod
+    def _is_status_label(label: ET.Element) -> bool:
+        """Whether a label is a passing message ("Writing settings!"), not a name."""
+        text = f'{label.get("text", "")} {label.get("text_en", "")}'.lower()
+        return any(
+            word in text for word in ("probíhá", "nastavování", "writing", "settings")
+        )
 
-        # Find the element in the tree and get its immediate parent row
-        for row in self._current_root.iter("row"):
-            for child in row.iter():
-                if child is element:
-                    return row
-        return None
+    def _label_in_own_row(self, element: ET.Element) -> tuple[str, str] | None:
+        """The label standing next to an element in its own row.
+
+        A row that starts with an input puts each label after its input
+        (hysteresis, "Hysteresis", setpoint); a row that starts with a label
+        puts it before ("Day", day, "Month", month). None when the row does not
+        pair them: its labels come as a group, like the header of a table.
+        """
+        row = (getattr(self, "_current_parents", None) or {}).get(element)
+        if row is None or row.tag != "row":
+            return None
+        cells = list(row)
+
+        def is_text_label(cell: ET.Element) -> bool:
+            return cell.tag == "label" and not cell.get("prop")
+
+        named = [c for c in cells if is_text_label(c) or c.tag in _INPUT_TAGS]
+        label_first = is_text_label(named[0]) if named else False
+        if label_first and len(named) > 1 and is_text_label(named[1]):
+            return None
+        step = -1 if label_first else 1
+        position = cells.index(element) + step
+        if not 0 <= position < len(cells):
+            return "", ""
+        label = cells[position]
+        if not is_text_label(label) or self._is_status_label(label):
+            return "", ""
+        return label.get("text", ""), label.get("text_en", "")
 
     def _find_label_for_element(self, element: ET.Element, context_row: ET.Element) -> tuple[str, str]:
         """Find the corresponding label for an element.
 
-        The element might be in a different row than the labels, so we need to find
-        the corresponding label by matching positions across rows in the same block.
+        A label in the element's own row wins. Otherwise the labels may be the
+        header of a table in an earlier row (``context_row``), matched by position
+        across the rows of the block.
 
         Returns tuple of (label_text, label_text_en).
         """
         if context_row is None:
             return "", ""
+
+        own_label = self._label_in_own_row(element)
+        if own_label is not None and (any(own_label) or element in list(context_row)):
+            return own_label
 
         # Find the block containing both the context row and the element
         element_block = None
@@ -1098,11 +1141,7 @@ class XCCDescriptorParser:
         # Get all labels in the context row (but skip status/dynamic labels)
         labels = []
         for label in context_row.iter("label"):
-            label_text = label.get("text", "")
-            label_text_en = label.get("text_en", "")
-
-            # Skip labels that look like status messages or dynamic content
-            if not any(skip_word in label_text.lower() for skip_word in ["probíhá", "nastavování", "writing", "settings"]):
+            if not self._is_status_label(label):
                 labels.append(label)
 
         # Get all input elements in the entire block (across all rows)

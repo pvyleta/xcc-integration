@@ -25,8 +25,20 @@ All notable changes to the XCC Heat Pump Controller Home Assistant integration.
 - A time setting whose register holds `24:00` or more, which no clock can show,
   still has the state `unknown`, and now carries the value in the attribute
   `xcc_register_value`.
+- Settings that share a row on the controller's page say which one they are, for
+  example "Requested temperature - Maximum" and "- Minimum" for hot water, or
+  "- Hysteresis" and "- OFF". Most of them only had the register name in
+  brackets to tell them apart. Entity ids and your own renames stay.
 
 ### Fixed
+- Some settings had each other's names: for the thermal and pressure outputs the
+  switching temperature or pressure was called "Hysteresis", and for hot water
+  circulation the turn-off temperature was called "current" ("Aktuální"). If you
+  changed one of these by its name, check the value.
+- The load switching temperatures of the photovoltaics page have the unit °C and
+  count as temperatures. The controller spells the degree sign differently there
+  and Home Assistant did not recognise it. If you have long-term statistics of
+  them, Home Assistant may ask once what to do about the changed unit.
 - When Home Assistant cancels the integration while it starts, the integration
   stops. It used to report a connection problem and schedule a retry.
 - `tools/capture_pages.py` saves the data pages of every heating circuit and room
