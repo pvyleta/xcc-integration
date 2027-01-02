@@ -1066,7 +1066,7 @@ class XCCDescriptorParser:
     @staticmethod
     def _is_status_label(label: ET.Element) -> bool:
         """Whether a label is a passing message ("Writing settings!"), not a name."""
-        text = label.get("text", "").lower()
+        text = f'{label.get("text", "")} {label.get("text_en", "")}'.lower()
         return any(
             word in text for word in ("probíhá", "nastavování", "writing", "settings")
         )

@@ -6,6 +6,7 @@ of entities no longer read, schedules, the heating curve, per-value buttons.
 
 from __future__ import annotations
 
+import re
 from unittest.mock import patch
 
 import pytest
@@ -540,9 +541,7 @@ def _switch_on(monkeypatch, *props: str) -> None:
     async def fetch_page(self, page):
         text = await real_fetch(self, page)
         for prop in props:
-            head, sep, tail = text.partition(f'P="{prop}"')
-            if sep:
-                text = head + sep + tail.replace('VALUE="0"', 'VALUE="1"', 1)
+            text = re.sub(rf'(<INPUT P="{re.escape(prop)}"[^>]*VALUE=)"0"', r'\1"1"', text)
         return text
 
     monkeypatch.setattr(FakeClient, "fetch_page", fetch_page)
