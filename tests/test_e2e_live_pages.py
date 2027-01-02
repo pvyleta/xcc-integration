@@ -578,6 +578,17 @@ async def test_labels_before_their_fields_and_table_headers():
     assert configs["TO-POSUN"]["friendly_name_en"] == "Curve shift"
 
 
+async def test_labels_grouped_ahead_of_their_fields():
+    """No captured page has it, but another firmware's may: A, B, x, y."""
+    page = (
+        '<page><block data="X1"><row text="Row" text_en="Row">'
+        '<label text="A" text_en="A"/><label text="B" text_en="B"/>'
+        '<number prop="X"/><number prop="Y"/></row></block></page>'
+    )
+    configs = XCCDescriptorParser(ignore_visibility=True).parse_descriptor_files({"x.xml": page})
+    assert [configs[p]["friendly_name_en"] for p in ("X", "Y")] == ["Row - A", "Row - B"]
+
+
 async def test_the_other_celsius_spelling_is_a_temperature(hass, xcc_setup, monkeypatch):
     """fve.xml writes the load switching temperatures with U+02DA, not U+00B0."""
     _switch_on(monkeypatch, "WEB-FVEKASKADAV0", "FVE-ENABLED")

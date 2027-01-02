@@ -1063,18 +1063,6 @@ class XCCDescriptorParser:
 
         return immediate_parent
 
-    def _find_immediate_parent_row(self, element: ET.Element) -> ET.Element | None:
-        """Find the immediate parent row element (without looking for text context)."""
-        if not hasattr(self, "_current_root"):
-            return None
-
-        # Find the element in the tree and get its immediate parent row
-        for row in self._current_root.iter("row"):
-            for child in row.iter():
-                if child is element:
-                    return row
-        return None
-
     @staticmethod
     def _is_status_label(label: ET.Element) -> bool:
         """Whether a label is a passing message ("Writing settings!"), not a name."""
@@ -1083,22 +1071,27 @@ class XCCDescriptorParser:
             word in text for word in ("probíhá", "nastavování", "writing", "settings")
         )
 
-    def _label_in_own_row(self, element: ET.Element, row: ET.Element) -> tuple[str, str]:
+    def _label_in_own_row(self, element: ET.Element) -> tuple[str, str] | None:
         """The label standing next to an element in its own row.
 
         A row that starts with an input puts each label after its input
         (hysteresis, "Hysteresis", setpoint); a row that starts with a label
-        puts it before ("Day", day, "Month", month).
+        puts it before ("Day", day, "Month", month). None when the row does not
+        pair them: its labels come as a group, like the header of a table.
         """
+        row = (getattr(self, "_current_parents", None) or {}).get(element)
+        if row is None or row.tag != "row":
+            return None
         cells = list(row)
-        if element not in cells:
-            return "", ""
 
         def is_text_label(cell: ET.Element) -> bool:
             return cell.tag == "label" and not cell.get("prop")
 
-        first = next((c for c in cells if is_text_label(c) or c.tag in _INPUT_TAGS), None)
-        step = -1 if first is not None and is_text_label(first) else 1
+        named = [c for c in cells if is_text_label(c) or c.tag in _INPUT_TAGS]
+        label_first = is_text_label(named[0]) if named else False
+        if label_first and len(named) > 1 and is_text_label(named[1]):
+            return None
+        step = -1 if label_first else 1
         position = cells.index(element) + step
         if not 0 <= position < len(cells):
             return "", ""
@@ -1119,11 +1112,9 @@ class XCCDescriptorParser:
         if context_row is None:
             return "", ""
 
-        own_row = self._find_immediate_parent_row(element)
-        if own_row is not None:
-            own_label = self._label_in_own_row(element, own_row)
-            if any(own_label) or own_row is context_row:
-                return own_label
+        own_label = self._label_in_own_row(element)
+        if own_label is not None and (any(own_label) or element in list(context_row)):
+            return own_label
 
         # Find the block containing both the context row and the element
         element_block = None
